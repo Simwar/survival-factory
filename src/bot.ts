@@ -59,6 +59,24 @@ export interface TimerState {
 /** The running episode. Polled every 2s at most, whoever asks. */
 export const timerState = () => memo<TimerState>("timer:state", 2_000, () => timerGet("/survival/state"));
 
+export interface GameState {
+  bot: string;
+  build: string;
+  playing: boolean;
+  connected: boolean;
+  stateAt: string | null;
+  state: {
+    gameplay?: { health?: number; hunger?: number; position?: { x: number; y: number; z: number }; dimension?: string; biome?: string; weather?: string; timeLabel?: string };
+    action?: { current?: string; kind?: string; isIdle?: boolean };
+    inventory?: { counts?: Record<string, number>; equipment?: Record<string, string | null> };
+    nearby?: string[];
+  } | null;
+  feed: { at: string; kind: "tool" | "said"; tool?: string; text: string }[];
+}
+
+/** The bot's live state from Mindcraft (astro-mindcraft-ce astro/game-feed.js), on the timer port. */
+export const gameState = () => memo<GameState>("bot:state", 2_000, () => timerGet("/bot/state"));
+
 export interface BuildStats {
   build: string;
   difficulty: string;

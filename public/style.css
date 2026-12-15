@@ -151,3 +151,34 @@ button.danger { color: var(--red); }
 .decided.failed { color: var(--red); }
 
 .errors { margin: 0 20px 20px; font: 12px var(--mono); color: var(--red); }
+
+/* The bot right now: vitals, inventory, and what it is doing */
+.hud-vitals { margin-top: 8px; font: 12px var(--mono); color: var(--ink); display: flex; gap: 10px; }
+.hud-vitals .low { color: var(--red); }
+.now { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 18px; }
+@media (max-width: 1100px) { .now { grid-template-columns: 1fr 1fr; } .now .now-col:last-child { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .now { grid-template-columns: 1fr; } }
+.now h2 { margin-bottom: 8px; }
+.now-col { min-width: 0; }
+.vital { display: grid; grid-template-columns: 56px minmax(0, 1fr) 44px; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.vital b { font: 600 13px var(--mono); color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.meter { height: 10px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--edge); }
+.meter i { display: block; height: 100%; width: 0; transition: width 0.4s; }
+.meter.health i { background: var(--red); }
+.meter.food i { background: #c98a3c; }
+.doing { margin: 4px 0 6px; font-size: 13px; }
+.doing .pill.acting { color: var(--grass); }
+.doing .pill.thinking { color: var(--sky); }
+.doing .pill.stopped, .doing .pill.idle { color: var(--gold); }
+.now .hint { margin: 2px 0; }
+.hostile { color: var(--red); }
+.inv { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.inv li { font: 12px var(--mono); padding: 3px 6px; border: 1px solid var(--edge); background: #131815; }
+.inv li b { color: var(--gold); font-weight: 600; margin-left: 4px; }
+.feed { list-style: none; margin: 0; padding: 0; max-height: 210px; overflow-y: auto; }
+.feed li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; padding: 4px 0; border-top: 1px solid var(--edge); font-size: 12.5px; }
+.feed li:first-child { border-top: 0; }
+.feed .when { font: 11px var(--mono); color: var(--muted); padding-top: 1px; }
+.feed .tool { font: 600 12px var(--mono); color: var(--grass); }
+.feed .args { font: 11.5px var(--mono); color: var(--muted); word-break: break-word; }
+.feed .said { color: #d9e2dc; font-style: italic; }

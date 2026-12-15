@@ -55,9 +55,56 @@ let live = null; // { timer, fetchedAt }
 
 async function pollLive() {
   try {
-    const { timer } = await getJSON("/api/live");
+    const { timer, game } = await getJSON("/api/live");
     if (timer) live = { timer, fetchedAt: Date.now() };
+    renderGame(game, timer);
   } catch {}
+}
+
+// ---- The bot right now ----------------------------------------------------------------------------------
+
+const HOSTILE = new Set(["zombie", "husk", "drowned", "skeleton", "stray", "creeper", "spider", "cave_spider", "witch", "enderman", "slime", "phantom", "pillager", "vindicator", "zombie_villager", "silverfish", "bogged", "breeze"]);
+const words = (id) => String(id ?? "").replace(/^minecraft:/, "").replace(/_/g, " ");
+
+function meter(bar, label, value, max = 20) {
+  const v = Math.max(0, Math.min(max, Number(value) || 0));
+  $(bar).style.width = `${(v / max) * 100}%`;
+  $(label).textContent = `${v}/${max}`;
+}
+
+function renderGame(game, timer) {
+  const s = game?.state;
+  // Only a live state from the bot in the running episode: a stopped bot's last state would mislead.
+  const fresh = s && game.playing && game.stateAt && Date.now() - new Date(game.stateAt).getTime() < 30_000 && timer?.playing;
+  $("now").hidden = !fresh;
+  $("hud-vitals").hidden = !fresh;
+  if (!fresh) return;
+
+  const g = s.gameplay ?? {};
+  meter("hp-bar", "hp", g.health);
+  meter("food-bar", "food", g.hunger);
+  $("hud-vitals").innerHTML = `<span class="${g.health <= 6 ? "low" : ""}">HP ${g.health ?? "–"}/20</span><span class="${g.hunger <= 6 ? "low" : ""}">Food ${g.hunger ?? "–"}/20</span>`;
+
+  const a = s.action ?? {};
+  const kind = $("doing-kind");
+  kind.textContent = a.kind || "–";
+  kind.className = `pill ${a.kind || ""}`;
+  $("doing").textContent = a.current || "–";
+  $("where").textContent = [g.timeLabel, words(g.biome), g.weather && g.weather !== "Clear" ? g.weather.toLowerCase() : "", g.position ? `at ${Math.round(g.position.x)}, ${Math.round(g.position.y)}, ${Math.round(g.position.z)}` : ""].filter(Boolean).join(" · ");
+  const nearby = [...new Set(s.nearby ?? [])];
+  $("nearby").innerHTML = nearby.length ? `Nearby: ${nearby.map((t) => `<span class="${HOSTILE.has(t) ? "hostile" : ""}">${esc(words(t))}</span>`).join(", ")}` : "Nothing nearby";
+
+  const eq = s.inventory?.equipment ?? {};
+  const armor = ["helmet", "chestplate", "leggings", "boots"].map((k) => eq[k]).filter(Boolean).map(words);
+  $("equipment").textContent = `Holding ${eq.mainHand ? words(eq.mainHand) : "nothing"} · Armor: ${armor.length ? armor.join(", ") : "none"}`;
+  const items = Object.entries(s.inventory?.counts ?? {}).sort((x, y) => y[1] - x[1]);
+  $("inv").innerHTML = items.length ? items.map(([id, n]) => `<li>${esc(words(id))}<b>${n}</b></li>`).join("") : '<li class="muted">empty</li>';
+
+  $("feed").innerHTML = (game.feed ?? []).length
+    ? game.feed
+        .map((f) => `<li><span class="when">${ago(f.at)}</span>${f.kind === "tool" ? `<span><span class="tool">${esc(f.tool)}</span> <span class="args">${esc(f.text)}</span></span>` : `<span class="said">“${esc(f.text)}”</span>`}</li>`)
+        .join("")
+    : '<li class="muted">Nothing yet this episode.</li>';
 }
 
 function drawClock() {

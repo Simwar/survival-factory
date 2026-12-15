@@ -21,7 +21,7 @@
   <main class="floor">
     <section class="stage">
       <div class="screen">
-        <iframe id="view" title="The bot's first-person view" allow="fullscreen"></iframe>
+        <iframe id="view" title="The bot, seen from behind (drag to orbit, scroll to zoom)" allow="fullscreen"></iframe>
         <div class="screen-empty" id="view-empty">Waiting for the bot's view…</div>
         <div class="hud">
           <div class="hud-row">
@@ -31,6 +31,26 @@
           <div class="clock" id="clock">0:00</div>
           <div class="hud-label" id="clock-days">day 0.00 of 2</div>
           <div class="bar"><span id="clock-bar"></span></div>
+          <div class="hud-vitals" id="hud-vitals" hidden></div>
+        </div>
+      </div>
+
+      <div class="panel now" id="now" hidden>
+        <div class="now-col">
+          <div class="vital"><span>Health</span><div class="meter health"><i id="hp-bar"></i></div><b id="hp">–</b></div>
+          <div class="vital"><span>Hunger</span><div class="meter food"><i id="food-bar"></i></div><b id="food">–</b></div>
+          <p class="doing"><span class="pill" id="doing-kind">–</span> <b id="doing">–</b></p>
+          <p class="hint" id="where"></p>
+          <p class="hint" id="nearby"></p>
+        </div>
+        <div class="now-col">
+          <h2>Inventory</h2>
+          <p class="hint" id="equipment"></p>
+          <ul class="inv" id="inv"></ul>
+        </div>
+        <div class="now-col">
+          <h2>What it's doing</h2>
+          <ol class="feed" id="feed"></ol>
         </div>
       </div>
 

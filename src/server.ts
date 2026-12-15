@@ -1,7 +1,7 @@
 // The factory: one page that shows the survival bot, its timer, its signals and its cost, and the production
 // line where people vote on findings and pull requests.
 import { join } from "node:path";
-import { botInfo, clearResults, cost, newEpisode, signals, timerResults, timerState } from "./bot";
+import { botInfo, clearResults, cost, gameState, newEpisode, signals, timerResults, timerState } from "./bot";
 import { board, ensureLabels, REPO } from "./github";
 import { viewer, type Viewer } from "./identity";
 import { line, LineError, overrule, sweep, vote, type Kind } from "./line";
@@ -110,8 +110,8 @@ Bun.serve({
         case "/api/me":
           return json({ viewer: who, store: storeKind, repo: REPO });
         case "/api/live": {
-          const t = await timerState();
-          return json({ timer: t.value ?? null, at: t.at, error: t.error });
+          const [t, g] = await Promise.all([timerState(), gameState()]);
+          return json({ timer: t.value ?? null, game: g.value ?? null, at: t.at, error: t.error });
         }
         case "/api/overview":
           return json(await overview());

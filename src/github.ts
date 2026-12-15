@@ -3,7 +3,7 @@
 import { memo } from "./memo";
 
 export const REPO = process.env.BOT_REPO || "Simwar/astro-mindcraft-ce";
-const API = "https://api.github.com";
+const API = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, ""); // overridden only to develop locally
 
 export const LABELS = {
   finding: { name: "finding", color: "c5def5", description: "Filed by the sentinel from the bot's traces; the factory votes on it" },
@@ -93,7 +93,8 @@ function summary(body: string | null): string {
     .replace(/```[\s\S]*?```/g, "")
     .split(/\n\s*\n/)
     .map((p) => p.replace(/^#+\s*/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim())
-    .find((p) => p.length > 0);
+    // "Fixes #12" on its own is shown as a flag, not as the summary.
+    .find((p) => p.length > 0 && !/^((close[sd]?|fix(e[sd])?|resolve[sd]?)\s+#\d+[\s,.]*)+$/i.test(p));
   return text ? (text.length > 280 ? `${text.slice(0, 277)}…` : text) : "";
 }
 
