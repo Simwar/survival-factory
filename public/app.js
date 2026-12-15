@@ -83,7 +83,8 @@ function renderGame(game, timer) {
   const g = s.gameplay ?? {};
   meter("hp-bar", "hp", g.health);
   meter("food-bar", "food", g.hunger);
-  $("hud-vitals").innerHTML = `<span class="${g.health <= 6 ? "low" : ""}">HP ${g.health ?? "–"}/20</span><span class="${g.hunger <= 6 ? "low" : ""}">Food ${g.hunger ?? "–"}/20</span>`;
+  const held = s.inventory?.equipment?.mainHand;
+  $("hud-vitals").innerHTML = `<span class="${g.health <= 6 ? "low" : ""}">HP ${g.health ?? "–"}/20</span><span class="${g.hunger <= 6 ? "low" : ""}">Food ${g.hunger ?? "–"}/20</span><span>Holding ${esc(held ? words(held) : "nothing")}</span>`;
 
   const a = s.action ?? {};
   const kind = $("doing-kind");
@@ -333,12 +334,17 @@ $("admin").addEventListener("click", async (e) => {
   const button = e.target.closest("button[data-admin]");
   if (!button) return;
   const action = button.dataset.admin;
-  const question = action === "new-episode" ? "End the running episode and start a new world?" : "Forget every episode result? This cannot be undone.";
+  const question = {
+    "new-episode": "End the running episode and start a new world?",
+    "clear-results": "Forget every episode result? This cannot be undone.",
+    "run-sentinel": "Run the sentinel on the bot's new traces now? It calls the model and can file findings.",
+  }[action];
   if (!confirm(question)) return;
   button.disabled = true;
   try {
     await postJSON(`/api/admin/${action}`, {});
-    $("admin-msg").textContent = action === "new-episode" ? "A new world is being made." : "Results cleared.";
+    $("admin-msg").textContent = { "new-episode": "A new world is being made.", "clear-results": "Results cleared.", "run-sentinel": "The sentinel is running. It takes a few minutes." }[action];
+    if (action === "run-sentinel") pollSentinel();
     pollOverview();
   } catch (err) {
     $("admin-msg").textContent = String(err.message || err);
@@ -346,6 +352,39 @@ $("admin").addEventListener("click", async (e) => {
     button.disabled = false;
   }
 });
+
+// ---- The sentinel ---------------------------------------------------------------------------------------
+
+function runLine(r) {
+  const filed = r.filed.length ? r.filed.map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener">#${f.number}</a>`).join(" ") : "";
+  return `<li><span class="num">${ago(r.at)}</span><span>${esc(r.status)}</span><span>${r.traces} traces${filed ? ` · filed ${filed}` : ""}</span></li>`;
+}
+
+async function pollSentinel() {
+  let s;
+  try {
+    s = await getJSON("/api/sentinel");
+  } catch {
+    return;
+  }
+  if (!s.enabled) {
+    $("sentinel-last").innerHTML = '<p class="muted">Off: the factory has no GitHub token or machine app secret.</p>';
+    return;
+  }
+  const next = s.nextAt ? Math.max(0, Math.round((new Date(s.nextAt).getTime() - Date.now()) / 60000)) : null;
+  $("sentinel-next").textContent = s.running ? "running now" : next !== null ? `every ${s.intervalMin} min · next in ${next} min` : `every ${s.intervalMin} min`;
+  const [last, ...older] = s.runs;
+  if (s.running) {
+    $("sentinel-last").innerHTML = `<span class="status running">running</span>Reading the bot's new traces with ${esc(s.model ?? "no model")}…`;
+  } else if (!last) {
+    $("sentinel-last").innerHTML = '<p class="muted">No run yet.</p>';
+  } else {
+    const filed = last.filed.map((f) => `<li><a href="${esc(f.url)}" target="_blank" rel="noopener">#${f.number}</a> ${esc(f.title)}</li>`).join("");
+    $("sentinel-last").innerHTML = `<span class="status ${esc(last.status)}">${esc(last.status)}</span>${ago(last.at)} · ${last.traces} traces · ${last.findings} findings
+      <p>${esc(last.summary || last.error || "")}</p>${filed ? `<p>Filed:</p><ul>${filed}</ul>` : ""}`;
+  }
+  $("sentinel-runs").innerHTML = (s.running ? s.runs : older).slice(0, 4).map(runLine).join("");
+}
 
 function showError(text) {
   $("errors").hidden = false;
@@ -375,4 +414,6 @@ pollOverview();
 setInterval(pollLive, 2000);
 setInterval(pollOverview, 30000);
 setInterval(pollLine, 20000);
+pollSentinel();
+setInterval(pollSentinel, 30000);
 setInterval(drawClock, 250);

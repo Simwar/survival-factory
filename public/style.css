@@ -182,3 +182,18 @@ button.danger { color: var(--red); }
 .feed .tool { font: 600 12px var(--mono); color: var(--grass); }
 .feed .args { font: 11.5px var(--mono); color: var(--muted); word-break: break-word; }
 .feed .said { color: #d9e2dc; font-style: italic; }
+
+/* The sentinel */
+#sentinel-last { margin-top: 10px; font-size: 12.5px; }
+#sentinel-last .status { font: 600 10.5px var(--mono); text-transform: uppercase; margin-right: 6px; }
+#sentinel-last .status.done { color: var(--grass); }
+#sentinel-last .status.skipped { color: var(--muted); }
+#sentinel-last .status.failed { color: var(--red); }
+#sentinel-last .status.running { color: var(--sky); }
+#sentinel-last p { margin: 6px 0 0; }
+#sentinel-last a, .runs a { color: var(--gold); text-decoration: none; }
+#sentinel-last a:hover, .runs a:hover { text-decoration: underline; }
+.runs { list-style: none; margin: 10px 0 0; padding: 0; }
+.runs li { display: grid; grid-template-columns: 70px 64px minmax(0, 1fr); gap: 6px; padding: 4px 0; border-top: 1px solid var(--edge); font-size: 12px; color: var(--muted); }
+.runs .num { font: 11.5px var(--mono); }
+.admin-actions { flex-wrap: wrap; }

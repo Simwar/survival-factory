@@ -1,0 +1,180 @@
+// The sentinel, inside the factory: every SENTINEL_INTERVAL_MIN minutes it runs the sentinel's `improvement`
+// check on the bot's new traces, and files each new issue it finds as a GitHub issue labeled `finding`, for
+// people to vote on. It keeps the check's issue ledger in Redis between runs.
+import { accessToken, API_URL, deployment } from "../astro";
+import { BOT_ID } from "../bot";
+import { allFindingIssues, board, comment, createIssue, LABELS } from "../github";
+import { db } from "../store";
+import { improvementCheck, type ImprovementState } from "./vendor/checks/improvement/index.ts";
+import { AstropodsClient } from "./vendor/shared/astropods.ts";
+import type { Check, SentinelFinding } from "./vendor/shared/check.ts";
+import { llmConfigFromEnv } from "./vendor/shared/llm.ts";
+import { tracerFromEnv } from "./vendor/shared/telemetry.ts";
+
+export const INTERVAL_MIN = Number(process.env.SENTINEL_INTERVAL_MIN || 15);
+const LOOKBACK_HOURS = Number(process.env.SENTINEL_LOOKBACK_HOURS || 6);
+const MAX_NEW_ISSUES = Number(process.env.SENTINEL_MAX_NEW_ISSUES || 3);
+const FACTORY_URL = process.env.FACTORY_URL?.replace(/\/+$/, "");
+
+const STATE = "sentinel:state";
+const RUNS = "sentinel:runs";
+const FILED = "sentinel:filed"; // fingerprint -> issue number
+
+const llm = llmConfigFromEnv({
+  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+  LLM_MODEL: process.env.SENTINEL_MODEL || "claude-opus-5-5",
+  ASTRO_GATEWAY_URL: process.env.ASTRO_GATEWAY_URL,
+  ASTRO_GATEWAY_API_KEY: process.env.ASTRO_GATEWAY_API_KEY,
+  MODEL_DEFAULT: process.env.MODEL_DEFAULT,
+});
+// The sentinel's own spans go to the factory's traces in Astropods, when the platform injects an endpoint.
+const tracer = tracerFromEnv(process.env, { "astro.component": "sentinel" });
+
+export const sentinelEnabled = () => !!(BOT_ID && process.env.GITHUB_TOKEN && process.env.ASTRO_CLIENT_SECRET);
+
+export interface SentinelRun {
+  at: string;
+  trigger: "schedule" | "admin";
+  status: "done" | "skipped" | "failed";
+  summary: string;
+  traces: number;
+  findings: number;
+  filed: { number: number; title: string; url: string }[];
+  notes: string[];
+  model?: string;
+  usage?: { calls: number; promptTokens: number; completionTokens: number };
+  durationMs: number;
+  error?: string;
+}
+
+const MARKER = /<!-- sentinel-fingerprint: (.+?) -->/;
+
+/** Fingerprints already filed, from Redis or, if Redis lost them, from the markers in the issues themselves. */
+async function filedFingerprints(): Promise<Record<string, number>> {
+  const saved = await db.getJSON<Record<string, number>>(FILED);
+  if (saved && Object.keys(saved).length) return saved;
+  const rebuilt: Record<string, number> = {};
+  for (const issue of await allFindingIssues()) {
+    const m = issue.body.match(MARKER);
+    if (m?.[1]) rebuilt[m[1]] = issue.number;
+  }
+  await db.setJSON(FILED, rebuilt);
+  return rebuilt;
+}
+
+function issueBody(f: SentinelFinding, window: { start?: string; end: string }): string {
+  const traces = (f.traces ?? []).slice(0, 10);
+  const more = (f.traces?.length ?? 0) > traces.length ? ", …" : "";
+  const where = FACTORY_URL ? `the [Survival Factory](${FACTORY_URL})` : "the Survival Factory";
+  return [
+    f.why,
+    `**Severity:** ${f.severity === "fail" ? "high" : "medium"}`,
+    traces.length ? `**Traces** (in the bot's Astropods deployment \`${BOT_ID}\`): ${traces.map((t) => `\`${t}\``).join(", ")}${more}` : "",
+    f.prompt ? `<details><summary>Fix prompt for a coding agent</summary>\n\n${f.prompt}\n\n</details>` : "",
+    "---",
+    `Filed by the sentinel in ${where} from the bot's traces${window.start ? ` between ${window.start} and ${window.end}` : ""}. Vote **Build it** there to send it to Ada.`,
+    `<!-- sentinel-fingerprint: ${f.fingerprint} -->`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+let running: Promise<SentinelRun> | null = null;
+
+/** One run. A second call while one runs gets the same run. `check` is replaced only in tests. */
+export function runSentinel(trigger: SentinelRun["trigger"], check: Check<ImprovementState> = improvementCheck): Promise<SentinelRun> {
+  running ??= run(trigger, check).finally(() => (running = null));
+  return running;
+}
+
+export const sentinelRunning = () => running !== null;
+
+async function run(trigger: SentinelRun["trigger"], check: Check<ImprovementState>): Promise<SentinelRun> {
+  const startedAt = Date.now();
+  const record: SentinelRun = { at: new Date().toISOString(), trigger, status: "failed", summary: "", traces: 0, findings: 0, filed: [], notes: [], model: llm?.model, durationMs: 0 };
+  const root = tracer.startTrace("sentinel improvement", { "astro.agent.name": "survival-factory", "session.id": `sentinel-${BOT_ID}` });
+  try {
+    if (!sentinelEnabled()) throw new Error("The sentinel needs BOT_DEPLOYMENT_ID, GITHUB_TOKEN and the machine app's secret");
+    const state = check.stateOf(await db.getJSON(STATE));
+    const dep = await deployment(BOT_ID);
+    // A fresh token: a run can take minutes, and the client never refreshes it.
+    const client = new AstropodsClient(API_URL, await accessToken(true));
+    const end = new Date().toISOString();
+    const outcome = await check.run(
+      {
+        env: { LOOKBACK_DAYS: String(LOOKBACK_HOURS / 24), MAX_TRACES_PER_ANALYSIS: process.env.SENTINEL_MAX_TRACES || "150" },
+        client,
+        deploymentId: BOT_ID,
+        deploymentName: dep.display_name || dep.name || BOT_ID,
+        deployment: { id: dep.id ?? BOT_ID, build_id: dep.build_id, name: dep.name, display_name: dep.display_name },
+        llm,
+        end,
+        root,
+      },
+      state,
+    );
+    await db.setJSON(STATE, check.trimState(outcome.state, 512 * 1024));
+    Object.assign(record, { status: outcome.status, summary: outcome.summary, traces: outcome.traces, findings: outcome.findings.length, notes: outcome.notes, usage: outcome.usage });
+
+    const filed = await filedFingerprints();
+    const window = { start: state?.lastPulledAt, end };
+    for (const f of outcome.findings) {
+      if (!f.fingerprint) continue;
+      const existing = filed[f.fingerprint];
+      if (f.severity === "info") {
+        // The ledger resolved it: say so once on its issue, which stays open for people to close.
+        if (existing && !(await db.getJSON(`sentinel:resolved:${f.fingerprint}`))) {
+          await comment(existing, `The sentinel has not seen this in its last two runs (${end}). It may be fixed.`);
+          await db.setJSON(`sentinel:resolved:${f.fingerprint}`, end);
+        }
+        continue;
+      }
+      if (existing || record.filed.length >= MAX_NEW_ISSUES) continue;
+      const issue = await createIssue(f.title, issueBody(f, window), [LABELS.finding.name]);
+      filed[f.fingerprint] = issue.number;
+      await db.setJSON(FILED, filed);
+      record.filed.push({ number: issue.number, title: f.title, url: issue.url });
+      console.log(`[sentinel] filed #${issue.number}: ${f.title}`);
+    }
+    if (record.filed.length) await board(true);
+  } catch (err) {
+    record.status = "failed";
+    record.error = err instanceof Error ? err.message : String(err);
+    root.error(err);
+    console.error(`[sentinel] run failed: ${record.error}`);
+  } finally {
+    record.durationMs = Date.now() - startedAt;
+    root.output({ status: record.status, summary: record.summary, filed: record.filed.length }).end();
+    void tracer.flush();
+  }
+  const runs = (await db.getJSON<SentinelRun[]>(RUNS)) ?? [];
+  await db.setJSON(RUNS, [record, ...runs].slice(0, 20));
+  const u = record.usage;
+  console.log(`[sentinel] ${record.status} in ${Math.round(record.durationMs / 1000)}s: ${record.summary || record.error} (${record.traces} traces, ${record.findings} findings, ${record.filed.length} filed${u ? `, ${u.calls} model calls, ${u.promptTokens}+${u.completionTokens} tokens` : ""})`);
+  return record;
+}
+
+export async function sentinelStatus() {
+  const runs = (await db.getJSON<SentinelRun[]>(RUNS)) ?? [];
+  return { enabled: sentinelEnabled(), model: llm?.model ?? null, intervalMin: INTERVAL_MIN, running: sentinelRunning(), nextAt, runs: runs.slice(0, 5) };
+}
+
+let nextAt: string | null = null;
+
+/** Run every INTERVAL_MIN minutes, the first a minute after boot. */
+export function scheduleSentinel(): void {
+  if (!sentinelEnabled()) {
+    console.log("[sentinel] off: it needs BOT_DEPLOYMENT_ID, GITHUB_TOKEN and ASTRO_CLIENT_SECRET");
+    return;
+  }
+  if (!llm) console.log("[sentinel] no model: set ANTHROPIC_API_KEY. The deterministic parts still run.");
+  const tick = (delayMs: number) => {
+    nextAt = new Date(Date.now() + delayMs).toISOString();
+    setTimeout(async () => {
+      await runSentinel("schedule").catch(() => {});
+      tick(INTERVAL_MIN * 60_000);
+    }, delayMs);
+  };
+  tick(60_000);
+  console.log(`[sentinel] every ${INTERVAL_MIN} min with ${llm?.model ?? "no model"}; first run in a minute`);
+}

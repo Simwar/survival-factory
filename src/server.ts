@@ -5,6 +5,7 @@ import { botInfo, clearResults, cost, gameState, newEpisode, signals, timerResul
 import { board, ensureLabels, REPO } from "./github";
 import { viewer, type Viewer } from "./identity";
 import { line, LineError, overrule, sweep, vote, type Kind } from "./line";
+import { runSentinel, scheduleSentinel, sentinelRunning, sentinelStatus } from "./sentinel/run";
 import { ACTIVE_DAYS, activePeople, storeKind, threshold, touch } from "./store";
 
 const PORT = Number(process.env.PORT || 80);
@@ -88,6 +89,13 @@ async function post(path: string, req: Request, who: Viewer | null): Promise<Res
       console.log(`[factory] ${path.split("/").pop()} by an admin`);
       return json({ ok: true });
     }
+    case "/api/admin/run-sentinel": {
+      if (!who.admin) return json({ error: "Only admins can do that" }, 403);
+      if (sentinelRunning()) return json({ ok: true, already: true });
+      void runSentinel("admin"); // takes minutes: the page polls /api/sentinel
+      console.log("[factory] run-sentinel by an admin");
+      return json({ ok: true });
+    }
     default:
       return json({ error: "not found" }, 404);
   }
@@ -117,6 +125,8 @@ Bun.serve({
           return json(await overview());
         case "/api/line":
           return json(await line(who));
+        case "/api/sentinel":
+          return json(await sentinelStatus());
         default:
           return url.pathname.startsWith("/api/") ? json({ error: "not found" }, 404) : staticFile(url.pathname);
       }
@@ -151,3 +161,5 @@ void warm();
 
 // The threshold moves as people come and go, so open items are re-checked every 5 minutes.
 if (process.env.GITHUB_TOKEN) setInterval(() => void sweep(), 5 * 60_000);
+
+scheduleSentinel();

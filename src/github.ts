@@ -175,6 +175,22 @@ async function loadBoard(): Promise<Board> {
 
 export const board = (fresh = false) => memo<Board>("github:board", fresh ? 0 : 60_000, loadBoard);
 
+export async function createIssue(title: string, body: string, labels: string[]): Promise<{ number: number; url: string }> {
+  const r = await gh<{ number: number; html_url: string }>("POST", `/repos/${REPO}/issues`, { title, body, labels });
+  return { number: r.number, url: r.html_url };
+}
+
+/** Every issue labeled `finding`, open or closed, newest first: up to 300. */
+export async function allFindingIssues(): Promise<{ number: number; state: string; body: string }[]> {
+  const out: { number: number; state: string; body: string }[] = [];
+  for (let page = 1; page <= 3; page++) {
+    const batch = await gh<(RawIssue & { state: string })[]>("GET", `/repos/${REPO}/issues?labels=${LABELS.finding.name}&state=all&per_page=100&page=${page}`);
+    out.push(...batch.filter((i) => !i.pull_request).map((i) => ({ number: i.number, state: i.state, body: i.body ?? "" })));
+    if (batch.length < 100) break;
+  }
+  return out;
+}
+
 export async function comment(number: number, body: string): Promise<void> {
   await gh("POST", `/repos/${REPO}/issues/${number}/comments`, { body });
 }

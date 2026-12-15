@@ -13,6 +13,10 @@ capabilities:
   - Compares builds by median time survived on the same world and difficulty
   - Reads the bot's traces and spend through an Astropods machine app
   - Counts the people who use it to set the vote threshold
+  - Runs the sentinel's improvement check on the bot's traces every 15 minutes and files findings as GitHub issues
+integrations:
+  - anthropic
+  - github
 repository: github:Simwar/survival-factory
 ---
 

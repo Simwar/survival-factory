@@ -48,6 +48,31 @@ agent:
       secret: true
       optional: true
       description: The survival controller's admin password, for the admins' New episode and Clear results buttons. Empty means the controller's default.
+    - name: ANTHROPIC_API_KEY
+      datatype: string
+      secret: true
+      optional: true
+      description: Anthropic API key for the sentinel's model calls. Without it the sentinel uses the AI Gateway, if the deployment has one.
+    - name: SENTINEL_MODEL
+      datatype: string
+      default: claude-opus-5-5
+      optional: true
+      description: The model the sentinel analyzes the bot's traces with.
+    - name: SENTINEL_INTERVAL_MIN
+      datatype: number
+      default: "15"
+      optional: true
+      description: Minutes between sentinel runs. A run with no new traces calls no model.
+    - name: SENTINEL_LOOKBACK_HOURS
+      datatype: number
+      default: "6"
+      optional: true
+      description: Hours of traces the sentinel's first run reads. Later runs read only the traces since the last run.
+    - name: SENTINEL_MAX_NEW_ISSUES
+      datatype: number
+      default: "3"
+      optional: true
+      description: Findings the sentinel files as new GitHub issues per run, at most.
     - name: ALB_SIGNER
       datatype: string
       optional: true

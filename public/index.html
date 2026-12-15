@@ -81,10 +81,18 @@
         <ol class="episodes" id="episodes"><li class="muted">None yet.</li></ol>
       </div>
 
+      <div class="panel" id="sentinel-panel">
+        <div class="panel-head"><h2>Sentinel</h2><span class="hint" id="sentinel-next"></span></div>
+        <p class="hint">Reads the bot's new traces every few minutes and files what keeps going wrong as findings.</p>
+        <div id="sentinel-last"></div>
+        <ol class="runs" id="sentinel-runs"></ol>
+      </div>
+
       <div class="panel admin" id="admin" hidden>
         <div class="panel-head"><h2>Admin</h2></div>
         <div class="admin-actions">
           <button type="button" data-admin="new-episode">New episode</button>
+          <button type="button" data-admin="run-sentinel">Run sentinel now</button>
           <button type="button" data-admin="clear-results" class="danger">Clear results</button>
         </div>
         <p class="hint" id="admin-msg">New episode ends the running one and starts a fresh world. Clear results forgets every episode.</p>

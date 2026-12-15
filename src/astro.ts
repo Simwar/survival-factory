@@ -1,6 +1,6 @@
 // Read-only access to the Astropods API with the factory's machine app (client credentials, deployment:read).
 const TOKEN_URL = process.env.ASTRO_TOKEN_URL || "https://login.astropods.com/oauth2/token";
-const API_URL = (process.env.ASTRO_PUBLIC_API_URL || "https://astropods.com/api/v1").replace(/\/+$/, "");
+export const API_URL = (process.env.ASTRO_PUBLIC_API_URL || "https://astropods.com/api/v1").replace(/\/+$/, "");
 
 let cached: { token: string; expiresAt: number } | null = null;
 
@@ -20,6 +20,9 @@ async function token(force = false): Promise<string> {
   cached = { token: body.access_token, expiresAt: Date.now() + Math.max(60, (body.expires_in ?? 300) - 60) * 1000 };
   return cached.token;
 }
+
+/** A machine-app access token. `fresh` fetches a new one, for a caller that holds it for minutes. */
+export const accessToken = (fresh = false) => token(fresh);
 
 async function get<T>(path: string): Promise<T> {
   for (const force of [false, true]) {

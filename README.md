@@ -12,6 +12,20 @@ The factory shows all of it in one place, and lets people vote on what gets fixe
   "Build it" on a finding labels its issue `approved`, for Ada to write the fix. "Ship it" on a pull request merges it.
 - **Admin buttons**: New episode and Clear results, on the bot's survival timer.
 
+## The sentinel
+
+Every `SENTINEL_INTERVAL_MIN` minutes (15 by default) the factory runs the `improvement` check of
+[Simwar/sentinel](https://github.com/Simwar/sentinel), vendored in `src/sentinel/vendor/`, on the bot's traces since the
+last run. The check flags failing traces, groups them into issues, tracks each issue across runs in a ledger (kept in
+Redis), and proposes a fix with a prompt for a coding agent. A run with no new traces calls no model.
+
+Each new issue becomes a GitHub issue labeled `finding`, with the evidence, the trace IDs, the fix prompt and a fingerprint
+marker, so it is filed once even if Redis is lost. At most `SENTINEL_MAX_NEW_ISSUES` are filed per run. When the ledger
+resolves an issue, the sentinel says so once on its GitHub issue. Admins can run it now from the page.
+
+The model is `SENTINEL_MODEL` (Claude Opus 5.5 by default), called with `ANTHROPIC_API_KEY` through the official SDK, or
+the AI Gateway when no key is set. The sentinel's own spans go to the factory's traces in Astropods.
+
 ## How it reads the bot
 
 The factory and the bot are separate Astropods deployments in the same account.

@@ -93,7 +93,7 @@ test("five active people: a finding needs two yes and more yes than no", async (
   t = await vote(person(2), "finding", finding, "yes");
   expect(t.decision).toMatchObject({ outcome: "passed", by: "vote", yes: 2, no: 1, threshold: 2, status: "done" });
   expect(gh.issues.get(finding)!.labels).toContain("approved");
-  expect(gh.comments.find((c) => c.number === finding)?.body).toContain("**Build it**: approved in the Survival Factory by 2 yes to 1 no");
+  expect(gh.comments.find((c) => c.number === finding)?.body).toMatch(/^\*\*Build it\*\*: approved in the \[?Survival Factory\S* by 2 yes to 1 no/);
 });
 
 test("a tie does not pass, and a changed or taken-back vote counts once", async () => {
@@ -147,7 +147,7 @@ test("an admin can reject a finding: labeled, commented and closed as not planne
   expect(d).toMatchObject({ outcome: "rejected", by: "admin", status: "done" });
   expect(gh.issues.get(finding)).toMatchObject({ state: "closed", reason: "not_planned" });
   expect(gh.issues.get(finding)!.labels).toContain("rejected");
-  expect(gh.comments.find((c) => c.number === finding)?.body).toContain("rejected in the Survival Factory by an admin");
+  expect(gh.comments.find((c) => c.number === finding)?.body).toMatch(/rejected in the \[?Survival Factory\S* by an admin/);
 });
 
 test("votes only count on open findings and ready pull requests", async () => {

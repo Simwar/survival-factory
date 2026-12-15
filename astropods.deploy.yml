@@ -8,3 +8,6 @@ environments:
       GITHUB_TOKEN: { ref: FACTORY_GITHUB_TOKEN }
       ADMIN_EMAILS: { ref: FACTORY_ADMIN_EMAILS }
       FACTORY_URL: https://survival-factory-af3184c19589c944.agents.astropods.ai
+      # The account's AI Gateway refuses calls (budget 0.01 USD), so the sentinel calls Anthropic directly.
+      ANTHROPIC_API_KEY: { ref: ANTHROPIC_KEY }
+      SENTINEL_INTERVAL_MIN: "15"
