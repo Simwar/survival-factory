@@ -1,0 +1,9 @@
+spec: deploy/v1
+environments:
+  main:
+    variables:
+      BOT_DEPLOYMENT_ID: v2n-p2i-05s
+      ASTRO_CLIENT_ID: client_01M9X2HW6KSYZV3HAQQ8M2Z7P6
+      ASTRO_CLIENT_SECRET: { ref: FACTORY_CLIENT_SECRET }
+      GITHUB_TOKEN: { ref: FACTORY_GITHUB_TOKEN }
+      ADMIN_EMAILS: { ref: FACTORY_ADMIN_EMAILS }

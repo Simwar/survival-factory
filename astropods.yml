@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://astropods.com/schema/package.json
+spec: blueprint/v1
+name: survival-factory
+
+agent:
+  build:
+    context: .
+    dockerfile: Dockerfile
+  interfaces:
+    frontend: true
+    messaging: false
+  inputs:
+    - name: BOT_DEPLOYMENT_ID
+      datatype: string
+      description: Deployment ID of the survival bot (astro-mindcraft-ce) in the same account.
+    - name: ASTRO_CLIENT_ID
+      datatype: string
+      description: Client ID of an Astropods machine app with deployment:read, to read the bot's traces and usage.
+    - name: ASTRO_CLIENT_SECRET
+      datatype: string
+      secret: true
+      description: Client secret of the same machine app.
+    - name: GITHUB_TOKEN
+      datatype: string
+      secret: true
+      optional: true
+      description: Fine-grained GitHub token on the bot's repository with Issues, Pull requests and Contents read and write. Labels findings and merges pull requests that pass a vote.
+    - name: BOT_REPO
+      datatype: string
+      default: Simwar/astro-mindcraft-ce
+      optional: true
+      description: The bot's GitHub repository, owner/name.
+    - name: ADMIN_EMAILS
+      datatype: string
+      optional: true
+      description: Comma-separated emails of the people who can overrule a vote.
+    - name: ACTIVE_DAYS
+      datatype: number
+      default: "7"
+      optional: true
+      description: People seen within this many days count toward the vote threshold.
+    - name: ALB_SIGNER
+      datatype: string
+      optional: true
+      description: ARN of the load balancer that signs the sign-in header. The logs print it on the first sign-in.
+
+knowledge:
+  state:
+    provider: redis
+

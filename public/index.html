@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Survival Factory</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <div>
+        <h1>Survival Factory</h1>
+        <p class="sub">An AI bot learns to survive. Every merged change is a new build, and the timer says if it helped.</p>
+      </div>
+    </div>
+    <div class="who" id="who"></div>
+  </header>
+
+  <main class="floor">
+    <section class="stage">
+      <div class="screen">
+        <iframe id="view" title="The bot's first-person view" allow="fullscreen"></iframe>
+        <div class="screen-empty" id="view-empty">Waiting for the bot's view…</div>
+        <div class="hud">
+          <div class="hud-row">
+            <span class="pill" id="ep-state">—</span>
+            <span class="hud-label" id="ep-name">Episode —</span>
+          </div>
+          <div class="clock" id="clock">0:00</div>
+          <div class="hud-label" id="clock-days">day 0.00 of 2</div>
+          <div class="bar"><span id="clock-bar"></span></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Builds</h2>
+          <p class="hint">Median time survived per build, on the same world and difficulty. Each merged PR is a new build.</p>
+        </div>
+        <div id="builds" class="builds"><p class="muted">No finished episodes yet.</p></div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="panel">
+        <div class="panel-head"><h2>Signals</h2><span class="hint" id="sig-at"></span></div>
+        <div class="stats" id="signals"></div>
+        <ol class="turns" id="turns"></ol>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Cost</h2><span class="hint">last 30 days</span></div>
+        <div class="stats" id="cost"></div>
+        <svg class="spark" id="cost-spark" viewBox="0 0 300 48" preserveAspectRatio="none" aria-label="Model spend per day"></svg>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Recent episodes</h2></div>
+        <ol class="episodes" id="episodes"><li class="muted">None yet.</li></ol>
+      </div>
+
+      <div class="panel line">
+        <div class="panel-head"><h2>Production line</h2></div>
+        <ol class="steps">
+          <li><b>Findings</b><span>Sentinel reads the traces and files what is going wrong</span></li>
+          <li><b>Build it</b><span>You vote. A majority sends the finding to Ada</span></li>
+          <li><b>Pull request</b><span>Ada writes the fix</span></li>
+          <li><b>Ship it</b><span>You vote again. A majority merges it, and the next episode runs the new build</span></li>
+        </ol>
+        <p class="hint" id="quorum"></p>
+      </div>
+    </aside>
+  </main>
+
+  <p class="errors" id="errors" hidden></p>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

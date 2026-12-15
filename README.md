@@ -1,0 +1,57 @@
+# Survival Factory
+
+One page for the survival bot's improvement loop. An AI bot ([astro-mindcraft-ce](https://github.com/Simwar/astro-mindcraft-ce))
+plays Minecraft survival on a fixed world. Each merged change is a new build, and a timer measures how long each build survives.
+The factory shows all of it in one place, and lets people vote on what gets fixed and what gets merged.
+
+- **The bot's view**, live, with the running episode's timer on top.
+- **Builds**: median and best time survived per build, on the same seed and difficulty, with what killed it.
+- **Signals** from the bot's traces: turns, latency, model cost per turn, deaths and times its AI gave up.
+- **Cost**: model and compute spend over 30 days.
+- **Votes** (next): "Build it" on a finding labels its issue `approved`, for Ada to write the fix. "Ship it" on a pull request merges it.
+
+## How it reads the bot
+
+The factory and the bot are separate Astropods deployments in the same account.
+
+- **Traces and usage** come from the Astropods API with a machine app (client credentials, `deployment:read`).
+- **The timer** comes from the bot's public `timer` URL (the survival controller, through the bot's proxy). The factory polls it
+  every 2 seconds at most, however many people have the page open.
+- **The view** is the bot's public `view` URL, embedded as is.
+
+## Votes
+
+Any signed-in Astropods user can vote, once per proposal. A proposal passes with half the people seen in the last 7 days,
+rounded down and at least one, and more yes than no: with 5 active people it needs 2. Admins (`ADMIN_EMAILS`) can pass or
+reject anything.
+
+Identity comes from the headers Astropods' load balancer adds after sign-in. `x-amzn-oidc-data` is a JWT signed by the load
+balancer, and the factory checks its signature before it counts a vote (`src/identity.ts`).
+
+## Run it locally
+
+```sh
+bun install
+docker run -d -p 16379:6379 redis:7-alpine   # optional; without REDIS_URL state stays in memory
+PORT=8090 BOT_TIMER_URL=<timer url> BOT_VIEW_URL=<view url> DEV_USER_EMAIL=you@example.com bun src/server.ts
+```
+
+`DEV_USER_EMAIL` stands in for sign-in. Without the machine app's credentials, signals and cost stay empty.
+
+```sh
+bun test                                            # unit tests
+TEST_REDIS_URL=redis://127.0.0.1:16379 bun test     # the store against Redis
+bunx tsc --noEmit
+```
+
+## Deploy
+
+```sh
+ast secrets create FACTORY_CLIENT_SECRET     # the machine app's secret
+ast secrets create FACTORY_GITHUB_TOKEN      # the fine-grained GitHub token
+ast secrets create FACTORY_ADMIN_EMAILS --plain
+ast deploy --env main
+ast agent access set --name survival-factory --custom anyone   # any signed-in Astropods user
+```
+
+`astropods.deploy.yml` holds the rest of the configuration.
