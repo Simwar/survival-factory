@@ -175,24 +175,37 @@ async function loadBoard(): Promise<Board> {
 
 export const board = (fresh = false) => memo<Board>("github:board", fresh ? 0 : 60_000, loadBoard);
 
-export async function createIssue(title: string, body: string, labels: string[]): Promise<{ number: number; url: string }> {
+/** Opens an issue. `labelError` says why its labels could not be set; the issue exists either way. */
+export async function createIssue(title: string, body: string, labels: string[]): Promise<{ number: number; url: string; labelError?: string }> {
   const r = await gh<{ number: number; html_url: string; labels: RawLabel[] }>("POST", `/repos/${REPO}/issues`, { title, body, labels });
-  // GitHub drops labels on a new issue, without an error, unless the token can push to the repository.
-  // The labels endpoint needs only Issues: write, and says so when it fails.
+  // GitHub drops labels on a new issue without an error unless the token may label (Issues: write). Anyone
+  // can open an issue on a public repository, so the issue is there even when the labels are not.
   const missing = labels.filter((l) => !r.labels?.some((x) => x.name === l));
-  if (missing.length) await gh("POST", `/repos/${REPO}/issues/${r.number}/labels`, { labels: missing });
+  if (missing.length) {
+    try {
+      await gh("POST", `/repos/${REPO}/issues/${r.number}/labels`, { labels: missing });
+    } catch (err) {
+      return { number: r.number, url: r.html_url, labelError: err instanceof Error ? err.message : String(err) };
+    }
+  }
   return { number: r.number, url: r.html_url };
 }
 
-/** Every issue labeled `finding`, open or closed, newest first: up to 300. */
-export async function allFindingIssues(): Promise<{ number: number; state: string; body: string }[]> {
+/** Every issue the token's user opened, open or closed, newest first: up to 300, whatever their labels. */
+export async function issuesByMe(): Promise<{ number: number; state: string; body: string }[]> {
   const out: { number: number; state: string; body: string }[] = [];
   for (let page = 1; page <= 3; page++) {
-    const batch = await gh<(RawIssue & { state: string })[]>("GET", `/repos/${REPO}/issues?labels=${LABELS.finding.name}&state=all&per_page=100&page=${page}`);
+    const batch = await gh<(RawIssue & { state: string })[]>("GET", `/repos/${REPO}/issues?creator=${encodeURIComponent(await login())}&state=all&per_page=100&page=${page}`);
     out.push(...batch.filter((i) => !i.pull_request).map((i) => ({ number: i.number, state: i.state, body: i.body ?? "" })));
     if (batch.length < 100) break;
   }
   return out;
+}
+
+let me: string | null = null;
+async function login(): Promise<string> {
+  me ??= (await gh<{ login: string }>("GET", "/user")).login;
+  return me;
 }
 
 export async function comment(number: number, body: string): Promise<void> {

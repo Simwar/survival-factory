@@ -25,7 +25,8 @@ const fakeCheck = {
 };
 
 const issues: { number: number; title: string; body: string; labels: string[] }[] = [];
-let dropLabels = false; // GitHub drops labels on create when the token cannot push
+let dropLabels = false; // GitHub drops labels on create when the token cannot label
+let refuseLabels = false; // and the labels endpoint answers 403
 const comments: { number: number; body: string }[] = [];
 const realFetch = globalThis.fetch;
 beforeAll(() => {
@@ -39,11 +40,13 @@ beforeAll(() => {
     if (method === "POST" && path === "/issues") {
       const issue = { number: 100 + issues.length, title: body.title, body: body.body, labels: dropLabels ? [] : body.labels };
       issues.push(issue);
-      return Response.json({ number: issue.number, html_url: `https://github.com/owner/bot/issues/${issue.number}`, labels: issue.labels.map((name) => ({ name })) }, { status: 201 });
+      return Response.json({ number: issue.number, html_url: `https://github.com/owner/bot/issues/${issue.number}`, labels: issue.labels.map((name: string) => ({ name })) }, { status: 201 });
     }
+    if (method === "GET" && url.pathname === "/user") return Response.json({ login: "factory-bot" });
     if (method === "GET" && path === "/issues") return Response.json(issues.map((i) => ({ ...i, state: "open", labels: i.labels.map((name) => ({ name })), html_url: "", user: null, created_at: "" })));
     if (method === "GET" && path === "/pulls") return Response.json([]);
     const l = path.match(/^\/issues\/(\d+)\/labels$/);
+    if (method === "POST" && l && refuseLabels) return Response.json({ message: "Resource not accessible by personal access token" }, { status: 403 });
     if (method === "POST" && l) {
       issues.find((i) => i.number === Number(l[1]))!.labels.push(...body.labels);
       return Response.json([]);
@@ -100,6 +103,19 @@ test("labels GitHub drops on create are added afterwards", async () => {
   await runSentinel("schedule");
   dropLabels = false;
   expect(issues[0]!.labels).toEqual(["finding"]);
+});
+
+test("an issue whose label is refused is still recorded, noted, and not filed again", async () => {
+  dropLabels = refuseLabels = true;
+  nextFindings = [finding(8)];
+  const run = await runSentinel("schedule");
+  expect(run.status).toBe("done");
+  expect(run.filed.map((f) => f.number)).toEqual([100]);
+  expect(run.notes[0]).toContain("#100 has no finding label");
+  resetMemoryStore(); // even with Redis empty, its marker on GitHub stops a second copy
+  await runSentinel("schedule");
+  dropLabels = refuseLabels = false;
+  expect(issues.length).toBe(1);
 });
 
 test("a finding filed before is not filed again, even after Redis forgets", async () => {

@@ -3,7 +3,7 @@
 // people to vote on. It keeps the check's issue ledger in Redis between runs.
 import { accessToken, API_URL, deployment } from "../astro";
 import { BOT_ID } from "../bot";
-import { allFindingIssues, board, comment, createIssue, LABELS } from "../github";
+import { board, comment, createIssue, issuesByMe, LABELS } from "../github";
 import { db } from "../store";
 import { improvementCheck, type ImprovementState } from "./vendor/checks/improvement/index.ts";
 import { AstropodsClient } from "./vendor/shared/astropods.ts";
@@ -49,17 +49,18 @@ export interface SentinelRun {
 
 const MARKER = /<!-- sentinel-fingerprint: (.+?) -->/;
 
-/** Fingerprints already filed, from Redis or, if Redis lost them, from the markers in the issues themselves. */
+/**
+ * Fingerprints already filed: the ones saved in Redis, plus the markers in the issues the factory opened on
+ * GitHub, so a finding is filed once even if Redis loses it or a run stopped before saving it.
+ */
 async function filedFingerprints(): Promise<Record<string, number>> {
-  const saved = await db.getJSON<Record<string, number>>(FILED);
-  if (saved && Object.keys(saved).length) return saved;
-  const rebuilt: Record<string, number> = {};
-  for (const issue of await allFindingIssues()) {
+  const filed = (await db.getJSON<Record<string, number>>(FILED)) ?? {};
+  for (const issue of await issuesByMe()) {
     const m = issue.body.match(MARKER);
-    if (m?.[1]) rebuilt[m[1]] = issue.number;
+    if (m?.[1]) filed[m[1]] ??= issue.number;
   }
-  await db.setJSON(FILED, rebuilt);
-  return rebuilt;
+  await db.setJSON(FILED, filed);
+  return filed;
 }
 
 function issueBody(f: SentinelFinding, window: { start?: string; end: string }): string {
@@ -135,6 +136,12 @@ async function run(trigger: SentinelRun["trigger"], check: Check<ImprovementStat
       await db.setJSON(FILED, filed);
       record.filed.push({ number: issue.number, title: f.title, url: issue.url });
       console.log(`[sentinel] filed #${issue.number}: ${f.title}`);
+      if (issue.labelError) {
+        // Without the label the board does not show it. Say so, and keep going.
+        const note = `#${issue.number} has no ${LABELS.finding.name} label, so the board does not show it: ${issue.labelError}`;
+        record.notes.unshift(note);
+        console.error(`[sentinel] ${note}`);
+      }
     }
     if (record.filed.length) await board(true);
   } catch (err) {
