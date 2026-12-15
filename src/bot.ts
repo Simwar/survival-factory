@@ -9,7 +9,7 @@ export interface BotInfo {
   name?: string;
   /** As the API words it, lowercased: running, pending, stopped, suspended, undeploying, error. */
   status?: string;
-  /** False when the bot is stopped or paused: no view, and the timer does not answer. */
+  /** False when the bot is stopped, paused or being removed: no view, and the timer does not answer. */
   running?: boolean;
   viewUrl?: string;
   timerUrl?: string;
@@ -18,7 +18,7 @@ export interface BotInfo {
 const strip = (u?: string) => (u ? u.replace(/\/+$/, "") : undefined);
 
 export function botInfo() {
-  return memo<BotInfo>("bot", 60_000, async () => {
+  return memo<BotInfo>("bot", 20_000, async () => {
     // BOT_VIEW_URL and BOT_TIMER_URL override the deployment's own, e.g. for local development.
     const override = { viewUrl: strip(process.env.BOT_VIEW_URL), timerUrl: strip(process.env.BOT_TIMER_URL) };
     if (!BOT_ID) return { id: "", ...override };
@@ -29,7 +29,8 @@ export function botInfo() {
       id: d.id ?? BOT_ID,
       name: d.display_name || d.name,
       status,
-      running: status === "running" || status === "active",
+      // A redeploy shows as pending while the old pod still serves: only these have nothing to show.
+      running: !["stopped", "suspended", "undeploying"].includes(status ?? ""),
       viewUrl: override.viewUrl ?? url("view"),
       timerUrl: override.timerUrl ?? url("timer"),
     };
