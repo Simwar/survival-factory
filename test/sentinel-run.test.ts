@@ -25,6 +25,7 @@ const fakeCheck = {
 };
 
 const issues: { number: number; title: string; body: string; labels: string[] }[] = [];
+let dropLabels = false; // GitHub drops labels on create when the token cannot push
 const comments: { number: number; body: string }[] = [];
 const realFetch = globalThis.fetch;
 beforeAll(() => {
@@ -36,12 +37,17 @@ beforeAll(() => {
     if (url.host === "astropods.com" && url.pathname.endsWith("/deployments/dep-1")) return Response.json({ deployment: { id: "dep-1", name: "bot", build_id: "b1" } });
     const path = url.pathname.replace("/repos/owner/bot", "");
     if (method === "POST" && path === "/issues") {
-      const issue = { number: 100 + issues.length, title: body.title, body: body.body, labels: body.labels };
+      const issue = { number: 100 + issues.length, title: body.title, body: body.body, labels: dropLabels ? [] : body.labels };
       issues.push(issue);
-      return Response.json({ number: issue.number, html_url: `https://github.com/owner/bot/issues/${issue.number}` }, { status: 201 });
+      return Response.json({ number: issue.number, html_url: `https://github.com/owner/bot/issues/${issue.number}`, labels: issue.labels.map((name) => ({ name })) }, { status: 201 });
     }
     if (method === "GET" && path === "/issues") return Response.json(issues.map((i) => ({ ...i, state: "open", labels: i.labels.map((name) => ({ name })), html_url: "", user: null, created_at: "" })));
     if (method === "GET" && path === "/pulls") return Response.json([]);
+    const l = path.match(/^\/issues\/(\d+)\/labels$/);
+    if (method === "POST" && l) {
+      issues.find((i) => i.number === Number(l[1]))!.labels.push(...body.labels);
+      return Response.json([]);
+    }
     const m = path.match(/^\/issues\/(\d+)\/comments$/);
     if (method === "POST" && m) {
       comments.push({ number: Number(m[1]), body: body.body });
@@ -86,6 +92,14 @@ test("new findings become issues labeled finding, with the evidence, the fix pro
   expect(issue.body).toContain("<summary>Fix prompt for a coding agent</summary>\n\nChange the prompt for 1.");
   expect(issue.body).toContain("[Survival Factory](https://factory.example)");
   expect(issue.body).toContain("<!-- sentinel-fingerprint: improvement:issue:1 -->");
+});
+
+test("labels GitHub drops on create are added afterwards", async () => {
+  dropLabels = true;
+  nextFindings = [finding(9)];
+  await runSentinel("schedule");
+  dropLabels = false;
+  expect(issues[0]!.labels).toEqual(["finding"]);
 });
 
 test("a finding filed before is not filed again, even after Redis forgets", async () => {

@@ -176,7 +176,11 @@ async function loadBoard(): Promise<Board> {
 export const board = (fresh = false) => memo<Board>("github:board", fresh ? 0 : 60_000, loadBoard);
 
 export async function createIssue(title: string, body: string, labels: string[]): Promise<{ number: number; url: string }> {
-  const r = await gh<{ number: number; html_url: string }>("POST", `/repos/${REPO}/issues`, { title, body, labels });
+  const r = await gh<{ number: number; html_url: string; labels: RawLabel[] }>("POST", `/repos/${REPO}/issues`, { title, body, labels });
+  // GitHub drops labels on a new issue, without an error, unless the token can push to the repository.
+  // The labels endpoint needs only Issues: write, and says so when it fails.
+  const missing = labels.filter((l) => !r.labels?.some((x) => x.name === l));
+  if (missing.length) await gh("POST", `/repos/${REPO}/issues/${r.number}/labels`, { labels: missing });
   return { number: r.number, url: r.html_url };
 }
 
