@@ -17,3 +17,23 @@ test(`people seen recently are active (${store.storeKind})`, async () => {
   expect(me?.email).toBe("tess@example.com");
   expect(Date.now() - new Date(me!.lastSeen).getTime()).toBeLessThan(10_000);
 });
+
+test(`votes, decisions and saved JSON round-trip (${store.storeKind})`, async () => {
+  const key = `finding:${Math.floor(Math.random() * 1e9)}`;
+  await store.db.setVote(key, "a", "yes");
+  await store.db.setVote(key, "b", "no");
+  await store.db.setVote(key, "c", "yes");
+  await store.db.setVote(key, "c", null);
+  expect(await store.db.votes(key)).toEqual({ a: "yes", b: "no" });
+
+  const d = { outcome: "passed", by: "vote", yes: 1, no: 0, threshold: 1, active: 1, at: new Date().toISOString(), status: "acting" } as const;
+  expect(await store.db.claim(key, d)).toBe(true);
+  expect(await store.db.claim(key, { ...d, by: "admin" })).toBe(false);
+  await store.db.putDecision(key, { ...d, status: "done" });
+  expect(await store.db.decision(key)).toMatchObject({ by: "vote", status: "done" });
+
+  await store.db.setJSON(`saved:${key}`, { n: 1 });
+  expect(await store.db.getJSON(`saved:${key}`)).toEqual({ n: 1 });
+  await store.db.del(`saved:${key}`);
+  expect(await store.db.getJSON(`saved:${key}`)).toBeNull();
+});

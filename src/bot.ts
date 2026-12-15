@@ -1,6 +1,7 @@
 // The bot's deployment: its public URLs, its survival timer, and the signals in its traces and usage.
 import { deployment, traceCount, traces, usage, type TraceItem } from "./astro";
-import { memo } from "./memo";
+import { forget, memo } from "./memo";
+import { db } from "./store";
 
 export const BOT_ID = process.env.BOT_DEPLOYMENT_ID || "";
 
@@ -93,11 +94,59 @@ export interface EpisodeResult {
   endedAt: string;
 }
 
+export interface Results {
+  builds: BuildStats[];
+  recent: EpisodeResult[];
+  /** Set when the timer did not answer and these are the last results saved. */
+  savedAt?: string;
+}
+
+const SAVED_RESULTS = "saved:timer:results";
+
+// The results live in the bot's Minecraft container, which stops with the bot. The factory keeps the last
+// copy, so the builds still show while the bot is paused.
 export const timerResults = () =>
-  memo<{ builds: BuildStats[]; recent: EpisodeResult[] }>("timer:results", 15_000, async () => {
-    const r = await timerGet<{ builds: BuildStats[]; results: EpisodeResult[] }>("/survival/results");
-    return { builds: r.builds, recent: r.results.slice(-20).reverse() };
+  memo<Results>("timer:results", 15_000, async () => {
+    try {
+      const r = await timerGet<{ builds: BuildStats[]; results: EpisodeResult[] }>("/survival/results");
+      const results = { builds: r.builds, recent: r.results.slice(-20).reverse() };
+      await db.setJSON(SAVED_RESULTS, { ...results, savedAt: new Date().toISOString() }).catch(() => {});
+      return results;
+    } catch (err) {
+      const saved = await db.getJSON<Results>(SAVED_RESULTS).catch(() => null);
+      if (saved) return saved;
+      throw err;
+    }
   });
+
+// The controller's admin password: its default unless the bot was deployed with ADMIN_PASSWORD.
+const TIMER_ADMIN_PASSWORD = process.env.TIMER_ADMIN_PASSWORD || "astrorules";
+
+async function timerAdmin(path: string): Promise<void> {
+  const { value: bot } = await botInfo();
+  if (!bot?.timerUrl) throw new Error("the bot has no timer URL");
+  if (bot.running === false) throw new Error(`the bot is ${bot.status}`);
+  const login = await fetch(`${bot.timerUrl}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: TIMER_ADMIN_PASSWORD }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!login.ok) throw new Error(`the timer refused the admin password (${login.status})`);
+  const { token } = (await login.json()) as { token: string };
+  const res = await fetch(`${bot.timerUrl}${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`timer ${path} answered ${res.status}`);
+}
+
+/** End the running episode and start a new world. */
+export const newEpisode = () => timerAdmin("/survival/reset");
+
+/** Forget every episode result, on the timer and in the factory's saved copy. */
+export async function clearResults(): Promise<void> {
+  await timerAdmin("/survival/results/clear");
+  await db.del(SAVED_RESULTS);
+  forget("timer:results");
+}
 
 type TurnKind = "self-prompt" | "chat" | "system event" | "death" | "goal stopped" | "other";
 

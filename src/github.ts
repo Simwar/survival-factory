@@ -1,0 +1,213 @@
+// The bot's repository on GitHub: findings are issues labeled `finding`, fixes are pull requests.
+// A fine-grained token on BOT_REPO with Issues, Pull requests and Contents (read and write).
+import { memo } from "./memo";
+
+export const REPO = process.env.BOT_REPO || "Simwar/astro-mindcraft-ce";
+const API = "https://api.github.com";
+
+export const LABELS = {
+  finding: { name: "finding", color: "c5def5", description: "Filed by the sentinel from the bot's traces; the factory votes on it" },
+  approved: { name: "approved", color: "0e8a16", description: "Voted 'Build it' in the factory: Ada writes the fix" },
+  rejected: { name: "rejected", color: "b60205", description: "Rejected in the factory" },
+} as const;
+
+export class GitHubError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function gh<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) throw new GitHubError("GITHUB_TOKEN is not set", 0);
+  const res = await fetch(`${API}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "survival-factory",
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((j: { message?: string }) => j.message).catch(() => "");
+    const needs = res.headers.get("x-accepted-github-permissions");
+    throw new GitHubError(`GitHub ${method} ${path} answered ${res.status}${detail ? `: ${detail}` : ""}${needs ? ` (needs ${needs})` : ""}`, res.status);
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+interface RawUser { login: string }
+interface RawLabel { name: string }
+interface RawIssue {
+  number: number;
+  title: string;
+  body: string | null;
+  html_url: string;
+  user: RawUser | null;
+  labels: (RawLabel | string)[];
+  created_at: string;
+  pull_request?: unknown;
+}
+interface RawPull {
+  number: number;
+  title: string;
+  body: string | null;
+  html_url: string;
+  user: RawUser | null;
+  draft: boolean;
+  created_at: string;
+  merged_at: string | null;
+  merge_commit_sha: string | null;
+  head: { sha: string };
+  labels: RawLabel[];
+}
+
+export interface Item {
+  kind: "finding" | "pr";
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  createdAt: string;
+  labels: string[];
+  /** The first paragraph, as plain text. */
+  summary: string;
+  /** For a pull request: the issues it closes ("Fixes #12"). */
+  fixes?: number[];
+  /** For a pull request: clean, unstable (checks failing), dirty (conflicts), blocked, unknown… */
+  mergeable?: string;
+  mergedAt?: string;
+  mergeSha?: string;
+}
+
+function summary(body: string | null): string {
+  const text = (body ?? "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/```[\s\S]*?```/g, "")
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/^#+\s*/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim())
+    .find((p) => p.length > 0);
+  return text ? (text.length > 280 ? `${text.slice(0, 277)}…` : text) : "";
+}
+
+const fixesOf = (body: string | null) =>
+  [...(body ?? "").matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi)].map((m) => Number(m[1]));
+
+const labelNames = (labels: (RawLabel | string)[]) => labels.map((l) => (typeof l === "string" ? l : l.name));
+
+function fromIssue(i: RawIssue): Item {
+  return {
+    kind: "finding",
+    number: i.number,
+    title: i.title,
+    url: i.html_url,
+    author: i.user?.login ?? "",
+    createdAt: i.created_at,
+    labels: labelNames(i.labels),
+    summary: summary(i.body),
+  };
+}
+
+function fromPull(p: RawPull): Item {
+  return {
+    kind: "pr",
+    number: p.number,
+    title: p.title,
+    url: p.html_url,
+    author: p.user?.login ?? "",
+    createdAt: p.created_at,
+    labels: labelNames(p.labels),
+    summary: summary(p.body),
+    fixes: fixesOf(p.body),
+    mergedAt: p.merged_at ?? undefined,
+    mergeSha: p.merge_commit_sha ?? undefined,
+  };
+}
+
+export interface Board {
+  /** Open findings not yet approved: "Build it" votes. */
+  findings: Item[];
+  /** Open findings approved: Ada is writing the fix. */
+  approved: Item[];
+  /** Open pull requests, not drafts: "Ship it" votes. */
+  pulls: Item[];
+  /** Draft pull requests: still being written. */
+  drafts: Item[];
+  /** The last merged pull requests, newest first. */
+  merged: Item[];
+}
+
+async function loadBoard(): Promise<Board> {
+  const [issues, open, closed] = await Promise.all([
+    gh<RawIssue[]>("GET", `/repos/${REPO}/issues?labels=${LABELS.finding.name}&state=open&per_page=50`),
+    gh<RawPull[]>("GET", `/repos/${REPO}/pulls?state=open&per_page=30`),
+    gh<RawPull[]>("GET", `/repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=30`),
+  ]);
+  const findings = issues.filter((i) => !i.pull_request).map(fromIssue);
+  const ready = open.filter((p) => !p.draft);
+  // The list leaves out mergeability; each pull request's own record has it.
+  const pulls = await Promise.all(
+    ready.map(async (p) => {
+      const full = await gh<RawPull & { mergeable_state?: string }>("GET", `/repos/${REPO}/pulls/${p.number}`).catch(() => null);
+      return { ...fromPull(p), mergeable: full?.mergeable_state ?? "unknown" };
+    }),
+  );
+  return {
+    findings: findings.filter((f) => !f.labels.includes(LABELS.approved.name)),
+    approved: findings.filter((f) => f.labels.includes(LABELS.approved.name)),
+    pulls,
+    drafts: open.filter((p) => p.draft).map(fromPull),
+    merged: closed
+      .filter((p) => p.merged_at)
+      .sort((a, b) => (b.merged_at ?? "").localeCompare(a.merged_at ?? ""))
+      .slice(0, 8)
+      .map(fromPull),
+  };
+}
+
+export const board = (fresh = false) => memo<Board>("github:board", fresh ? 0 : 60_000, loadBoard);
+
+export async function comment(number: number, body: string): Promise<void> {
+  await gh("POST", `/repos/${REPO}/issues/${number}/comments`, { body });
+}
+
+export async function addLabel(number: number, label: string): Promise<void> {
+  await gh("POST", `/repos/${REPO}/issues/${number}/labels`, { labels: [label] });
+}
+
+export async function closeIssue(number: number, reason: "completed" | "not_planned"): Promise<void> {
+  await gh("PATCH", `/repos/${REPO}/issues/${number}`, { state: "closed", state_reason: reason });
+}
+
+export async function closePull(number: number): Promise<void> {
+  await gh("PATCH", `/repos/${REPO}/pulls/${number}`, { state: "closed" });
+}
+
+export async function mergePull(number: number, title: string): Promise<string> {
+  const r = await gh<{ sha: string; merged: boolean; message: string }>("PUT", `/repos/${REPO}/pulls/${number}/merge`, {
+    merge_method: "squash",
+    commit_title: `${title} (#${number})`,
+  });
+  if (!r.merged) throw new GitHubError(r.message || "GitHub did not merge it", 409);
+  return r.sha;
+}
+
+/** Create the factory's labels if they are missing. Says in the logs what the token cannot do. */
+export async function ensureLabels(): Promise<void> {
+  for (const label of Object.values(LABELS)) {
+    try {
+      await gh("POST", `/repos/${REPO}/labels`, label);
+      console.log(`[github] created the label ${label.name} on ${REPO}`);
+    } catch (err) {
+      if (err instanceof GitHubError && err.status === 422) continue; // already there
+      console.error(`[github] label ${label.name}: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+}

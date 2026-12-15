@@ -1,0 +1,159 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+
+// A fake GitHub that keeps issues, pull requests, labels, comments and merges in memory.
+process.env.GITHUB_TOKEN = "test-token";
+process.env.BOT_REPO = "owner/bot";
+delete process.env.REDIS_URL;
+
+type Issue = { number: number; title: string; labels: string[]; state: "open" | "closed"; reason?: string };
+type Pull = { number: number; title: string; state: "open" | "closed"; merged: boolean; draft?: boolean; refuseMerge?: string };
+const gh = {
+  issues: new Map<number, Issue>(),
+  pulls: new Map<number, Pull>(),
+  comments: [] as { number: number; body: string }[],
+};
+
+const realFetch = globalThis.fetch;
+beforeAll(() => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const path = url.pathname.replace("/repos/owner/bot", "");
+    const ok = (data: unknown, status = 200) => Response.json(data, { status });
+    const issueJson = (i: Issue) => ({ number: i.number, title: i.title, body: `About ${i.title}.`, html_url: `https://github.com/owner/bot/issues/${i.number}`, user: { login: "sentinel" }, labels: i.labels.map((name) => ({ name })), created_at: "2026-12-15T10:00:00Z" });
+    const pullJson = (p: Pull) => ({ number: p.number, title: p.title, body: "Fixes #1", html_url: `https://github.com/owner/bot/pull/${p.number}`, user: { login: "ada" }, draft: !!p.draft, created_at: "2026-12-15T11:00:00Z", merged_at: p.merged ? "2026-12-15T12:00:00Z" : null, merge_commit_sha: p.merged ? "abc" : null, head: { sha: "def" }, labels: [] });
+    let m: RegExpMatchArray | null;
+
+    if (method === "GET" && path === "/issues") return ok([...gh.issues.values()].filter((i) => i.state === "open" && i.labels.includes("finding")).map(issueJson));
+    if (method === "GET" && path === "/pulls") {
+      const state = url.searchParams.get("state");
+      return ok([...gh.pulls.values()].filter((p) => p.state === state).map(pullJson));
+    }
+    if (method === "GET" && (m = path.match(/^\/pulls\/(\d+)$/))) return ok({ ...pullJson(gh.pulls.get(Number(m[1]))!), mergeable_state: "clean" });
+    if (method === "POST" && (m = path.match(/^\/issues\/(\d+)\/labels$/))) {
+      gh.issues.get(Number(m[1]))!.labels.push(...body.labels);
+      return ok([]);
+    }
+    if (method === "POST" && (m = path.match(/^\/issues\/(\d+)\/comments$/))) {
+      gh.comments.push({ number: Number(m[1]), body: body.body });
+      return ok({}, 201);
+    }
+    if (method === "PATCH" && (m = path.match(/^\/issues\/(\d+)$/))) {
+      Object.assign(gh.issues.get(Number(m[1]))!, { state: body.state, reason: body.state_reason });
+      return ok({});
+    }
+    if (method === "PATCH" && (m = path.match(/^\/pulls\/(\d+)$/))) {
+      gh.pulls.get(Number(m[1]))!.state = body.state;
+      return ok({});
+    }
+    if (method === "PUT" && (m = path.match(/^\/pulls\/(\d+)\/merge$/))) {
+      const p = gh.pulls.get(Number(m[1]))!;
+      if (p.refuseMerge) return ok({ message: p.refuseMerge }, 405);
+      Object.assign(p, { merged: true, state: "closed" });
+      return ok({ sha: "abc", merged: true, message: "Pull Request successfully merged" });
+    }
+    if (method === "POST" && path === "/labels") return ok({ message: "Validation Failed" }, 422);
+    return ok({ message: `fake GitHub has no ${method} ${path}` }, 404);
+  }) as typeof fetch;
+});
+afterAll(() => {
+  globalThis.fetch = realFetch;
+});
+
+const { line, vote, overrule, LineError } = await import("../src/line");
+const { touch, resetMemoryStore } = await import("../src/store");
+const { board } = await import("../src/github");
+
+const person = (n: number, admin = false) => ({ id: `user-${n}`, name: `Person ${n}`, admin });
+let nextNumber = 100;
+
+/** A fresh finding, a fresh pull request, and `active` people seen this week. */
+async function setup(active: number) {
+  const finding = nextNumber++;
+  const pr = nextNumber++;
+  gh.issues.set(finding, { number: finding, title: `Finding ${finding}`, labels: ["finding"], state: "open" });
+  gh.pulls.set(pr, { number: pr, title: `Fix ${pr}`, state: "open", merged: false });
+  for (let i = 0; i < active; i++) await touch(person(i));
+  await board(true);
+  return { finding, pr };
+}
+
+beforeEach(() => {
+  gh.comments.length = 0;
+  resetMemoryStore(); // each test sets its own number of active people
+});
+
+test("five active people: a finding needs two yes and more yes than no", async () => {
+  const { finding } = await setup(5);
+  let t = await vote(person(0), "finding", finding, "yes");
+  expect(t).toMatchObject({ yes: 1, no: 0, threshold: 2, mine: "yes", decision: null });
+  t = await vote(person(1), "finding", finding, "no");
+  expect(t.decision).toBeNull(); // 1 yes, 1 no
+  t = await vote(person(2), "finding", finding, "yes");
+  expect(t.decision).toMatchObject({ outcome: "passed", by: "vote", yes: 2, no: 1, threshold: 2, status: "done" });
+  expect(gh.issues.get(finding)!.labels).toContain("approved");
+  expect(gh.comments.find((c) => c.number === finding)?.body).toContain("**Build it**: approved in the Survival Factory by 2 yes to 1 no");
+});
+
+test("a tie does not pass, and a changed or taken-back vote counts once", async () => {
+  const { finding } = await setup(5);
+  await vote(person(0), "finding", finding, "yes");
+  await vote(person(1), "finding", finding, "no");
+  await vote(person(0), "finding", finding, null); // takes it back
+  let t = await vote(person(3), "finding", finding, "yes");
+  expect(t).toMatchObject({ yes: 1, no: 1, decision: null });
+  t = await vote(person(1), "finding", finding, "yes"); // changes no to yes
+  expect(t).toMatchObject({ yes: 2, no: 0 });
+  expect(t.decision?.outcome).toBe("passed");
+});
+
+test("a decided finding takes no more votes, and moves to approved", async () => {
+  const { finding } = await setup(1);
+  expect((await vote(person(0), "finding", finding, "yes")).decision?.outcome).toBe("passed");
+  await expect(vote(person(1), "finding", finding, "yes")).rejects.toBeInstanceOf(LineError);
+  const l = await line(person(0));
+  expect(l.findings.map((f) => f.number)).not.toContain(finding);
+  expect(l.approved.find((f) => f.number === finding)?.tally.decision?.status).toBe("done");
+});
+
+test("a pull request that passes is merged once, even when votes race", async () => {
+  const { pr } = await setup(2); // threshold 1
+  const results = await Promise.all([vote(person(0), "pr", pr, "yes"), vote(person(1), "pr", pr, "yes")]);
+  expect(results.every((t) => t.decision?.outcome === "passed")).toBe(true);
+  expect(gh.pulls.get(pr)!.merged).toBe(true);
+  expect(gh.comments.filter((c) => c.number === pr).length).toBe(1);
+});
+
+test("a refused merge is recorded, and an admin can retry it", async () => {
+  const { pr } = await setup(1);
+  gh.pulls.get(pr)!.refuseMerge = "Pull Request is not mergeable";
+  const t = await vote(person(0), "pr", pr, "yes");
+  expect(t.decision).toMatchObject({ outcome: "passed", status: "failed" });
+  expect(t.decision?.error).toContain("not mergeable");
+  expect(gh.pulls.get(pr)!.merged).toBe(false);
+
+  await expect(overrule(person(1), "pr", pr, "passed")).rejects.toMatchObject({ status: 403 });
+  gh.pulls.get(pr)!.refuseMerge = undefined;
+  const d = await overrule(person(9, true), "pr", pr, "passed");
+  expect(d).toMatchObject({ outcome: "passed", by: "admin", status: "done" });
+  expect(gh.pulls.get(pr)!.merged).toBe(true);
+});
+
+test("an admin can reject a finding: labeled, commented and closed as not planned", async () => {
+  const { finding } = await setup(5);
+  await vote(person(0), "finding", finding, "yes");
+  const d = await overrule(person(9, true), "finding", finding, "rejected");
+  expect(d).toMatchObject({ outcome: "rejected", by: "admin", status: "done" });
+  expect(gh.issues.get(finding)).toMatchObject({ state: "closed", reason: "not_planned" });
+  expect(gh.issues.get(finding)!.labels).toContain("rejected");
+  expect(gh.comments.find((c) => c.number === finding)?.body).toContain("rejected in the Survival Factory by an admin");
+});
+
+test("votes only count on open findings and ready pull requests", async () => {
+  await setup(1);
+  await expect(vote(person(0), "finding", 99999, "yes")).rejects.toMatchObject({ status: 404 });
+  const draft = nextNumber++;
+  gh.pulls.set(draft, { number: draft, title: "Draft", state: "open", merged: false, draft: true });
+  await expect(vote(person(0), "pr", draft, "yes")).rejects.toMatchObject({ status: 404 });
+});

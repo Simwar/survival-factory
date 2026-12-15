@@ -31,7 +31,12 @@ export async function memo<T>(key: string, ttlMs: number, load: () => Promise<T>
         entry.pending = undefined;
       });
   }
-  // Wait only when there is nothing to serve yet.
-  if (entry.value === undefined && entry.pending) await entry.pending;
+  // Wait when there is nothing to serve yet, or when the caller asked for a fresh value (ttl 0).
+  if ((entry.value === undefined || ttlMs === 0) && entry.pending) await entry.pending;
   return { value: entry.value, error: entry.error, at: entry.at ? new Date(entry.at).toISOString() : undefined };
+}
+
+/** Drop a cached value, so the next call loads afresh. */
+export function forget(key: string): void {
+  entries.delete(key);
 }

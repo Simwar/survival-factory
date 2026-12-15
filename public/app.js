@@ -25,13 +25,29 @@ async function getJSON(path) {
 
 // ---- Who is here ----------------------------------------------------------------------------------------
 
+let me = null;
+
 getJSON("/api/me")
   .then(({ viewer }) => {
+    me = viewer;
     $("who").innerHTML = viewer
       ? `Signed in as <b>${esc(viewer.name || viewer.email || viewer.id)}</b>${viewer.admin ? '<span class="admin">admin</span>' : ""}`
       : "Not signed in";
+    $("admin").hidden = !viewer?.admin;
+    pollLine();
   })
   .catch(() => {});
+
+async function postJSON(path, body) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Factory": "1" },
+    body: JSON.stringify(body),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error || `${path} answered ${res.status}`);
+  return out;
+}
 
 // ---- The live timer -------------------------------------------------------------------------------------
 
@@ -78,8 +94,13 @@ function renderBot(bot) {
 }
 
 function renderBuilds(results) {
-  const builds = results?.builds ?? [];
-  if (!builds.length) return;
+  if (!results) return; // keep what is shown until the timer answers
+  const builds = results.builds ?? [];
+  const saved = results.savedAt ? `<p class="hint">The bot is stopped: these are the results saved ${ago(results.savedAt)}.</p>` : "";
+  if (!builds.length) {
+    $("builds").innerHTML = '<p class="muted">No finished episodes yet.</p>';
+    return;
+  }
   const max = Math.max(...builds.map((b) => b.bestTicks ?? 0), 1);
   const current = results.recent?.[0]?.build;
   $("builds").innerHTML = builds
@@ -102,12 +123,16 @@ function renderBuilds(results) {
         </div>
         <div class="build-meta">${causes ? `Died of: ${causes}` : ""}${causes && extras ? " · " : ""}${esc(extras)}</div>`;
     })
-    .join("");
+    .join("") + saved;
 }
 
 function renderEpisodes(results) {
-  const recent = results?.recent ?? [];
-  if (!recent.length) return;
+  if (!results) return;
+  const recent = results.recent ?? [];
+  if (!recent.length) {
+    $("episodes").innerHTML = '<li class="muted">None yet.</li>';
+    return;
+  }
   $("episodes").innerHTML = recent
     .slice(0, 8)
     .map((r) => {
@@ -159,6 +184,127 @@ function renderPeople(p) {
   $("quorum").textContent = `${p.active} ${p.active === 1 ? "person has" : "people have"} been here in the last ${p.activeDays} days, so a vote passes with ${p.threshold} yes vote${p.threshold === 1 ? "" : "s"} and more yes than no. Admins can overrule.`;
 }
 
+// ---- The production line --------------------------------------------------------------------------------
+
+const VERB = { finding: ["Build it", "Not now"], pr: ["Ship it", "Not yet"] };
+
+function decidedText(d) {
+  const what = d.outcome === "passed" ? "Passed" : "Rejected";
+  const how = d.by === "admin" ? `by an admin${d.actor ? ` (${esc(d.actor)})` : ""}` : `by vote, ${d.yes} to ${d.no}`;
+  if (d.status === "failed") return `<p class="decided failed">${what} ${how}, but GitHub refused: ${esc(d.error)}</p>`;
+  if (d.status === "acting") return `<p class="decided">${what} ${how}. Updating GitHub…</p>`;
+  return `<p class="decided">${what} ${how}.</p>`;
+}
+
+function votesHtml(item) {
+  const t = item.tally;
+  const [yesLabel, noLabel] = VERB[item.kind];
+  const d = t.decision;
+  const failed = d?.status === "failed";
+  const overrule = me?.admin && (!d || failed)
+    ? `<div class="overrule"><button data-overrule="passed">${failed ? "Retry" : "Pass now"}</button>${failed ? "" : '<button data-overrule="rejected">Reject</button>'}</div>`
+    : "";
+  if (d && !failed) return decidedText(d);
+  const pct = Math.min(100, (t.yes / Math.max(1, t.threshold)) * 100);
+  const canVote = !!me && !d;
+  return `${d ? decidedText(d) : ""}
+    <div class="votes">
+      <div class="bar" title="${t.yes} of ${t.threshold} yes needed"><span style="width:${pct}%"></span></div>
+      <span class="tally">${t.yes}/${t.threshold} yes · ${t.no} no</span>
+      <button class="yes${t.mine === "yes" ? " on" : ""}" data-vote="yes" ${canVote ? "" : "disabled"}>${yesLabel}</button>
+      <button class="no${t.mine === "no" ? " on" : ""}" data-vote="no" ${canVote ? "" : "disabled"}>${noLabel}</button>
+    </div>${overrule}`;
+}
+
+function card(item, extra = "") {
+  return `<li class="card" data-kind="${item.kind}" data-number="${item.number}">
+    <a class="title" href="${esc(item.url)}" target="_blank" rel="noopener">${esc(item.title)}</a>
+    <span class="meta">#${item.number} · ${esc(item.author)} · ${ago(item.mergedAt || item.createdAt)}</span>
+    ${item.summary ? `<p class="summary">${esc(item.summary)}</p>` : ""}
+    ${extra}
+  </li>`;
+}
+
+function prFlags(pr) {
+  const flags = [];
+  if (pr.fixes?.length) flags.push(`<span class="flag ok">fixes ${pr.fixes.map((n) => `#${n}`).join(", ")}</span>`);
+  if (pr.mergeable === "dirty") flags.push('<span class="flag bad">conflicts</span>');
+  else if (pr.mergeable === "unstable") flags.push('<span class="flag bad">checks failing</span>');
+  else if (pr.mergeable === "blocked") flags.push('<span class="flag wait">blocked</span>');
+  return flags.length ? `<div>${flags.join(" ")}</div>` : "";
+}
+
+function fill(id, items, render, empty) {
+  $(id).innerHTML = items.length ? items.map(render).join("") : `<li class="empty">${empty}</li>`;
+}
+
+function renderLine(l) {
+  fill("findings", l.findings, (f) => card(f, votesHtml(f)), "No findings yet. The sentinel files them from the bot's traces.");
+  fill("approved", l.approved, (f) => card(f, f.tally.decision ? decidedText(f.tally.decision) : ""), "Nothing approved yet.");
+  fill("pulls", l.pulls, (p) => card(p, prFlags(p) + votesHtml(p)), l.drafts.length ? `${l.drafts.length} draft${l.drafts.length === 1 ? "" : "s"} still being written.` : "No pull requests open.");
+  fill("merged", l.merged, (p) => card(p), "Nothing merged yet.");
+  $("n-findings").textContent = l.findings.length || "";
+  $("n-approved").textContent = l.approved.length || "";
+  $("n-pulls").textContent = l.pulls.length || "";
+  renderPeople(l.people);
+  if (l.error) showError(`github: ${l.error}`);
+}
+
+async function pollLine() {
+  try {
+    renderLine(await getJSON("/api/line"));
+  } catch (err) {
+    showError(String(err.message || err));
+  }
+}
+
+document.querySelector(".line").addEventListener("click", async (e) => {
+  const button = e.target.closest("button[data-vote], button[data-overrule]");
+  if (!button) return;
+  const el = button.closest(".card");
+  const target = { kind: el.dataset.kind, number: Number(el.dataset.number) };
+  button.disabled = true;
+  try {
+    if (button.dataset.vote) {
+      // A second click on your own vote takes it back.
+      const vote = button.classList.contains("on") ? null : button.dataset.vote;
+      await postJSON("/api/vote", { ...target, vote });
+    } else {
+      const outcome = button.dataset.overrule;
+      if (!confirm(`${outcome === "passed" ? "Pass" : "Reject"} #${target.number} now, whatever the votes?`)) return;
+      await postJSON("/api/overrule", { ...target, outcome });
+    }
+  } catch (err) {
+    alert(err.message || err);
+  } finally {
+    button.disabled = false;
+    pollLine();
+  }
+});
+
+$("admin").addEventListener("click", async (e) => {
+  const button = e.target.closest("button[data-admin]");
+  if (!button) return;
+  const action = button.dataset.admin;
+  const question = action === "new-episode" ? "End the running episode and start a new world?" : "Forget every episode result? This cannot be undone.";
+  if (!confirm(question)) return;
+  button.disabled = true;
+  try {
+    await postJSON(`/api/admin/${action}`, {});
+    $("admin-msg").textContent = action === "new-episode" ? "A new world is being made." : "Results cleared.";
+    pollOverview();
+  } catch (err) {
+    $("admin-msg").textContent = String(err.message || err);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function showError(text) {
+  $("errors").hidden = false;
+  $("errors").textContent = text;
+}
+
 async function pollOverview() {
   try {
     const o = await getJSON("/api/overview");
@@ -181,4 +327,5 @@ pollLive();
 pollOverview();
 setInterval(pollLive, 2000);
 setInterval(pollOverview, 30000);
+setInterval(pollLine, 20000);
 setInterval(drawClock, 250);

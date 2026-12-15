@@ -7,3 +7,4 @@ environments:
       ASTRO_CLIENT_SECRET: { ref: FACTORY_CLIENT_SECRET }
       GITHUB_TOKEN: { ref: FACTORY_GITHUB_TOKEN }
       ADMIN_EMAILS: { ref: FACTORY_ADMIN_EMAILS }
+      FACTORY_URL: https://survival-factory-af3184c19589c944.agents.astropods.ai

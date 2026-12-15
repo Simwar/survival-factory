@@ -61,18 +61,48 @@
         <ol class="episodes" id="episodes"><li class="muted">None yet.</li></ol>
       </div>
 
-      <div class="panel line">
-        <div class="panel-head"><h2>Production line</h2></div>
-        <ol class="steps">
-          <li><b>Findings</b><span>Sentinel reads the traces and files what is going wrong</span></li>
-          <li><b>Build it</b><span>You vote. A majority sends the finding to Ada</span></li>
-          <li><b>Pull request</b><span>Ada writes the fix</span></li>
-          <li><b>Ship it</b><span>You vote again. A majority merges it, and the next episode runs the new build</span></li>
-        </ol>
-        <p class="hint" id="quorum"></p>
+      <div class="panel admin" id="admin" hidden>
+        <div class="panel-head"><h2>Admin</h2></div>
+        <div class="admin-actions">
+          <button type="button" data-admin="new-episode">New episode</button>
+          <button type="button" data-admin="clear-results" class="danger">Clear results</button>
+        </div>
+        <p class="hint" id="admin-msg">New episode ends the running one and starts a fresh world. Clear results forgets every episode.</p>
       </div>
     </aside>
   </main>
+
+  <section class="line">
+    <div class="line-head">
+      <div>
+        <h2>Production line</h2>
+        <p class="hint">The sentinel files what goes wrong as findings. Vote <b>Build it</b> and Ada writes the fix; vote <b>Ship it</b> and the fix is merged.</p>
+      </div>
+      <p class="hint quorum" id="quorum"></p>
+    </div>
+    <div class="columns">
+      <div class="column">
+        <h3>Findings <span class="count" id="n-findings"></span></h3>
+        <p class="hint">Vote: should Ada fix it?</p>
+        <ol class="cards" id="findings"></ol>
+      </div>
+      <div class="column">
+        <h3>Approved <span class="count" id="n-approved"></span></h3>
+        <p class="hint">Ada is writing the fix.</p>
+        <ol class="cards" id="approved"></ol>
+      </div>
+      <div class="column">
+        <h3>Pull requests <span class="count" id="n-pulls"></span></h3>
+        <p class="hint">Vote: merge it into the bot?</p>
+        <ol class="cards" id="pulls"></ol>
+      </div>
+      <div class="column">
+        <h3>Merged</h3>
+        <p class="hint">Each one is a new build.</p>
+        <ol class="cards" id="merged"></ol>
+      </div>
+    </div>
+  </section>
 
   <p class="errors" id="errors" hidden></p>
   <script src="/app.js" type="module"></script>

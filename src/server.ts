@@ -1,7 +1,10 @@
-// The factory: one page that shows the survival bot, its timer, its signals and its cost.
+// The factory: one page that shows the survival bot, its timer, its signals and its cost, and the production
+// line where people vote on findings and pull requests.
 import { join } from "node:path";
-import { botInfo, cost, signals, timerResults, timerState } from "./bot";
-import { viewer } from "./identity";
+import { botInfo, clearResults, cost, newEpisode, signals, timerResults, timerState } from "./bot";
+import { board, ensureLabels, REPO } from "./github";
+import { viewer, type Viewer } from "./identity";
+import { line, LineError, overrule, sweep, vote, type Kind } from "./line";
 import { ACTIVE_DAYS, activePeople, storeKind, threshold, touch } from "./store";
 
 const PORT = Number(process.env.PORT || 80);
@@ -41,6 +44,55 @@ async function staticFile(path: string): Promise<Response> {
   return new Response(file, { headers: { "Cache-Control": name.endsWith(".html") ? "no-cache" : "public, max-age=300" } });
 }
 
+// Writes come only from the factory's own page: a JSON body, a custom header (which another site cannot
+// send without a CORS preflight this server never answers) and, when the browser sends one, our own origin.
+function sameSite(req: Request): boolean {
+  if (req.headers.get("x-factory") !== "1") return false;
+  if (!req.headers.get("content-type")?.startsWith("application/json")) return false;
+  const origin = req.headers.get("origin");
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === (req.headers.get("x-forwarded-host") ?? new URL(req.url).host);
+  } catch {
+    return false;
+  }
+}
+
+const KINDS = new Set<Kind>(["finding", "pr"]);
+
+async function post(path: string, req: Request, who: Viewer | null): Promise<Response> {
+  if (!sameSite(req)) return json({ error: "forbidden" }, 403);
+  if (!who) return json({ error: "Sign in to vote" }, 401);
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const kind = body.kind as Kind;
+  const number = Number(body.number);
+  const target = KINDS.has(kind) && Number.isInteger(number) && number > 0;
+
+  switch (path) {
+    case "/api/vote": {
+      if (!target) return json({ error: "kind and number are required" }, 400);
+      const choice = body.vote === "yes" || body.vote === "no" ? body.vote : body.vote === null ? null : undefined;
+      if (choice === undefined) return json({ error: "vote is yes, no or null" }, 400);
+      return json({ tally: await vote(who, kind, number, choice) });
+    }
+    case "/api/overrule": {
+      if (!target) return json({ error: "kind and number are required" }, 400);
+      if (body.outcome !== "passed" && body.outcome !== "rejected") return json({ error: "outcome is passed or rejected" }, 400);
+      return json({ decision: await overrule(who, kind, number, body.outcome) });
+    }
+    case "/api/admin/new-episode":
+    case "/api/admin/clear-results": {
+      if (!who.admin) return json({ error: "Only admins can do that" }, 403);
+      if (path === "/api/admin/new-episode") await newEpisode();
+      else await clearResults();
+      console.log(`[factory] ${path.split("/").pop()} by an admin`);
+      return json({ ok: true });
+    }
+    default:
+      return json({ error: "not found" }, 404);
+  }
+}
+
 Bun.serve({
   port: PORT,
   idleTimeout: 30,
@@ -51,18 +103,27 @@ Bun.serve({
     const who = await viewer(req);
     if (who) void touch(who);
 
-    if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
-    switch (url.pathname) {
-      case "/api/me":
-        return json({ viewer: who, store: storeKind });
-      case "/api/live": {
-        const t = await timerState();
-        return json({ timer: t.value ?? null, at: t.at, error: t.error });
+    try {
+      if (req.method === "POST") return await post(url.pathname, req, who);
+      if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
+      switch (url.pathname) {
+        case "/api/me":
+          return json({ viewer: who, store: storeKind, repo: REPO });
+        case "/api/live": {
+          const t = await timerState();
+          return json({ timer: t.value ?? null, at: t.at, error: t.error });
+        }
+        case "/api/overview":
+          return json(await overview());
+        case "/api/line":
+          return json(await line(who));
+        default:
+          return url.pathname.startsWith("/api/") ? json({ error: "not found" }, 404) : staticFile(url.pathname);
       }
-      case "/api/overview":
-        return json(await overview());
-      default:
-        return url.pathname.startsWith("/api/") ? json({ error: "not found" }, 404) : staticFile(url.pathname);
+    } catch (err) {
+      if (err instanceof LineError) return json({ error: err.message }, err.status);
+      console.error(err);
+      return json({ error: err instanceof Error ? err.message : "internal error" }, 500);
     }
   },
   error(err) {
@@ -71,14 +132,22 @@ Bun.serve({
   },
 });
 
-console.log(`[factory] listening on ${PORT} (store: ${storeKind}, bot: ${process.env.BOT_DEPLOYMENT_ID || "unset"})`);
+console.log(`[factory] listening on ${PORT} (store: ${storeKind}, bot: ${process.env.BOT_DEPLOYMENT_ID || "unset"}, repo: ${REPO})`);
 
-// Fill the caches at boot, and say in the logs whether the machine app can read the bot.
+// Fill the caches at boot, and say in the logs whether the machine app and the GitHub token work.
 async function warm() {
   const [bot, sig, spend] = await Promise.all([botInfo(), signals(), cost()]);
   const b = bot.value;
   console.log(bot.error ? `[factory] bot deployment: ${bot.error}` : `[factory] bot ${b?.name ?? b?.id}: ${b?.status ?? "?"}, view ${b?.viewUrl ? "yes" : "no"}, timer ${b?.timerUrl ? "yes" : "no"}`);
   console.log(sig.error ? `[factory] traces: ${sig.error}` : `[factory] traces: ${sig.value?.turns24h} in the last 24h, ${sig.value?.lastHour.turns} in the last hour`);
   console.log(spend.error ? `[factory] usage: ${spend.error}` : `[factory] usage: $${spend.value?.modelUsd.toFixed(2)} model spend over ${spend.value?.days} days`);
+  if (process.env.GITHUB_TOKEN) {
+    await ensureLabels();
+    const gh = await board();
+    console.log(gh.error ? `[factory] github: ${gh.error}` : `[factory] github ${REPO}: ${gh.value?.findings.length} findings to vote on, ${gh.value?.approved.length} approved, ${gh.value?.pulls.length} pull requests`);
+  }
 }
 void warm();
+
+// The threshold moves as people come and go, so open items are re-checked every 5 minutes.
+if (process.env.GITHUB_TOKEN) setInterval(() => void sweep(), 5 * 60_000);

@@ -39,6 +39,15 @@ agent:
       default: "7"
       optional: true
       description: People seen within this many days count toward the vote threshold.
+    - name: FACTORY_URL
+      datatype: string
+      optional: true
+      description: The factory's own URL, linked from the comments it leaves on GitHub.
+    - name: TIMER_ADMIN_PASSWORD
+      datatype: string
+      secret: true
+      optional: true
+      description: The survival controller's admin password, for the admins' New episode and Clear results buttons. Empty means the controller's default.
     - name: ALB_SIGNER
       datatype: string
       optional: true

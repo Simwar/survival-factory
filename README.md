@@ -8,7 +8,9 @@ The factory shows all of it in one place, and lets people vote on what gets fixe
 - **Builds**: median and best time survived per build, on the same seed and difficulty, with what killed it.
 - **Signals** from the bot's traces: turns, latency, model cost per turn, deaths and times its AI gave up.
 - **Cost**: model and compute spend over 30 days.
-- **Votes** (next): "Build it" on a finding labels its issue `approved`, for Ada to write the fix. "Ship it" on a pull request merges it.
+- **The production line**: findings (issues labeled `finding`), approved findings, pull requests and merged builds.
+  "Build it" on a finding labels its issue `approved`, for Ada to write the fix. "Ship it" on a pull request merges it.
+- **Admin buttons**: New episode and Clear results, on the bot's survival timer.
 
 ## How it reads the bot
 
@@ -21,9 +23,18 @@ The factory and the bot are separate Astropods deployments in the same account.
 
 ## Votes
 
-Any signed-in Astropods user can vote, once per proposal. A proposal passes with half the people seen in the last 7 days,
-rounded down and at least one, and more yes than no: with 5 active people it needs 2. Admins (`ADMIN_EMAILS`) can pass or
-reject anything.
+Any signed-in Astropods user can vote, once per proposal, and change or take back their vote until it is decided. A proposal
+passes with half the people seen in the last 7 days, rounded down and at least one, and more yes than no: with 5 active
+people it needs 2. Open proposals are checked again every 5 minutes, because the threshold moves as people come and go.
+
+| | Passes | Admin rejects |
+|---|---|---|
+| Finding (issue labeled `finding`) | adds `approved` and a comment: the hand-off to Ada | adds `rejected`, comments, closes as not planned |
+| Pull request (open, not a draft) | squash-merges it and comments | comments and closes it |
+
+Admins (`ADMIN_EMAILS`) can pass or reject anything. A pass decides once: the decision is claimed in Redis before GitHub is
+called, so two votes arriving together cannot merge twice. If GitHub refuses (a conflict, say), the card shows why and an
+admin can retry. Comments give the counts, never who voted.
 
 Identity comes from the headers Astropods' load balancer adds after sign-in. `x-amzn-oidc-data` is a JWT signed by the load
 balancer, and the factory checks its signature before it counts a vote (`src/identity.ts`).
