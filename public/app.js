@@ -63,14 +63,14 @@ function drawClock() {
 let viewUrl = null;
 
 function renderBot(bot) {
-  // A paused bot has no view to show, and its timer stops answering.
-  const paused = bot?.status && bot.status !== "active";
+  // A stopped bot has no view to show, and its timer stops answering.
+  const stopped = bot?.running === false;
   const empty = $("view-empty");
-  if (paused || !bot?.viewUrl) {
+  if (stopped || !bot?.viewUrl) {
     if (viewUrl) $("view").removeAttribute("src");
     viewUrl = null;
     empty.hidden = false;
-    empty.textContent = paused ? `The bot is ${bot.statusReason || bot.status}. Its view and timer come back when it runs.` : "Waiting for the bot's view…";
+    empty.textContent = stopped ? `The bot is ${bot.status}. Its view and timer come back when it runs again.` : "Waiting for the bot's view…";
     return;
   }
   if (viewUrl !== bot.viewUrl) $("view").src = viewUrl = bot.viewUrl;

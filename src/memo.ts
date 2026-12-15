@@ -22,8 +22,9 @@ export async function memo<T>(key: string, ttlMs: number, load: () => Promise<T>
         entry.error = undefined;
       })
       .catch((err: unknown) => {
-        entry.error = err instanceof Error ? err.message : String(err);
-        console.error(`[memo] ${key}: ${entry.error}`);
+        const message = err instanceof Error ? err.message : String(err);
+        if (message !== entry.error) console.error(`[memo] ${key}: ${message}`); // once per new error, not every poll
+        entry.error = message;
       })
       .finally(() => {
         entry.at = Date.now();

@@ -7,9 +7,10 @@ export const BOT_ID = process.env.BOT_DEPLOYMENT_ID || "";
 export interface BotInfo {
   id: string;
   name?: string;
-  /** active, inactive, …; with the reason, e.g. "paused". */
+  /** As the API words it, lowercased: running, pending, stopped, suspended, undeploying, error. */
   status?: string;
-  statusReason?: string;
+  /** False when the bot is stopped or paused: no view, and the timer does not answer. */
+  running?: boolean;
   viewUrl?: string;
   timerUrl?: string;
 }
@@ -23,11 +24,12 @@ export function botInfo() {
     if (!BOT_ID) return { id: "", ...override };
     const d = await deployment(BOT_ID);
     const url = (name: string) => strip(d.external_urls?.find((u) => u.name === name)?.url);
+    const status = (typeof d.status === "string" ? d.status : d.status?.value)?.toLowerCase();
     return {
       id: d.id ?? BOT_ID,
       name: d.display_name || d.name,
-      status: typeof d.status === "string" ? d.status : d.status?.value,
-      statusReason: typeof d.status === "string" ? undefined : d.status?.reason,
+      status,
+      running: status === "running" || status === "active",
       viewUrl: override.viewUrl ?? url("view"),
       timerUrl: override.timerUrl ?? url("timer"),
     };
@@ -37,6 +39,7 @@ export function botInfo() {
 async function timerGet<T>(path: string): Promise<T> {
   const { value: bot, error } = await botInfo();
   if (!bot?.timerUrl) throw new Error(error || "the bot has no timer URL");
+  if (bot.running === false) throw new Error(`the bot is ${bot.status}`);
   const res = await fetch(`${bot.timerUrl}${path}`, { signal: AbortSignal.timeout(8_000) });
   if (!res.ok) throw new Error(`timer ${path} answered ${res.status}`);
   return (await res.json()) as T;

@@ -77,8 +77,7 @@ console.log(`[factory] listening on ${PORT} (store: ${storeKind}, bot: ${process
 async function warm() {
   const [bot, sig, spend] = await Promise.all([botInfo(), signals(), cost()]);
   const b = bot.value;
-  const status = `${b?.status ?? "?"}${b?.statusReason ? ` (${b.statusReason})` : ""}`;
-  console.log(bot.error ? `[factory] bot deployment: ${bot.error}` : `[factory] bot ${b?.name ?? b?.id}: ${status}, view ${b?.viewUrl ? "yes" : "no"}, timer ${b?.timerUrl ? "yes" : "no"}`);
+  console.log(bot.error ? `[factory] bot deployment: ${bot.error}` : `[factory] bot ${b?.name ?? b?.id}: ${b?.status ?? "?"}, view ${b?.viewUrl ? "yes" : "no"}, timer ${b?.timerUrl ? "yes" : "no"}`);
   console.log(sig.error ? `[factory] traces: ${sig.error}` : `[factory] traces: ${sig.value?.turns24h} in the last 24h, ${sig.value?.lastHour.turns} in the last hour`);
   console.log(spend.error ? `[factory] usage: ${spend.error}` : `[factory] usage: $${spend.value?.modelUsd.toFixed(2)} model spend over ${spend.value?.days} days`);
 }
