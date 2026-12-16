@@ -67,7 +67,17 @@ interface RawPull {
   merge_commit_sha: string | null;
   head: { sha: string };
   labels: RawLabel[];
+  /** OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, NONE… */
+  author_association?: string;
 }
+
+// Who may put a pull request in front of voters: the coding agent's GitHub App, and the repository's
+// maintainers. On a public repository anyone can open one, and a Ship it vote merges it into the bot.
+const trustedAuthors = () =>
+  new Set((process.env.TRUSTED_PR_AUTHORS || "survival-factory-coding-agent[bot]").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
+const MAINTAINERS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+export const trustedPull = (p: Pick<RawPull, "user" | "author_association">) =>
+  trustedAuthors().has((p.user?.login ?? "").toLowerCase()) || MAINTAINERS.has(p.author_association ?? "");
 
 export interface Item {
   kind: "finding" | "pr";
@@ -89,6 +99,8 @@ export interface Item {
   linked?: { number: number; url: string; title: string; state: "open" | "draft" | "merged" | "closed" }[];
   /** For a pull request: opened by an app (the coding agent), not a person. */
   byBot?: boolean;
+  /** For a pull request: the commit it would merge. A Ship it vote approves this commit. */
+  headSha?: string;
 }
 
 function summary(body: string | null): string {
@@ -135,6 +147,7 @@ function fromPull(p: RawPull): Item {
     mergedAt: p.merged_at ?? undefined,
     mergeSha: p.merge_commit_sha ?? undefined,
     byBot: p.user?.type === "Bot",
+    headSha: p.head?.sha,
   };
 }
 
@@ -165,6 +178,8 @@ export interface Board {
   pulls: Item[];
   /** Draft pull requests: still being written. */
   drafts: Item[];
+  /** Open pull requests left out because neither the coding agent nor a maintainer opened them. */
+  outside: number;
   /** The last merged pull requests, newest first. */
   merged: Item[];
 }
@@ -176,7 +191,8 @@ async function loadBoard(): Promise<Board> {
     gh<RawPull[]>("GET", `/repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=30`),
   ]);
   const findings = issues.filter((i) => !i.pull_request).map(fromIssue);
-  const ready = open.filter((p) => !p.draft);
+  const trusted = open.filter(trustedPull);
+  const ready = trusted.filter((p) => !p.draft);
   // The list leaves out mergeability; each pull request's own record has it.
   const pulls = await Promise.all(
     ready.map(async (p) => {
@@ -189,7 +205,7 @@ async function loadBoard(): Promise<Board> {
   // A pull request that names no issue, opened by the coding agent while exactly one approved finding waits,
   // is that finding's: the coding agent works one task at a time.
   const waiting = approved.filter((f) => !f.linked?.length);
-  const unnamed = [...pulls, ...open.filter((p) => p.draft).map(fromPull)].filter((p) => p.byBot && !p.fixes?.length);
+  const unnamed = [...pulls, ...trusted.filter((p) => p.draft).map(fromPull)].filter((p) => p.byBot && !p.fixes?.length);
   if (waiting.length === 1 && unnamed.length === 1) {
     const p = unnamed[0]!;
     waiting[0]!.linked = [{ number: p.number, url: p.url, title: p.title, state: open.find((o) => o.number === p.number)?.draft ? "draft" : "open" }];
@@ -199,7 +215,8 @@ async function loadBoard(): Promise<Board> {
     findings: findings.filter((f) => !f.labels.includes(LABELS.approved.name)),
     approved,
     pulls,
-    drafts: open.filter((p) => p.draft).map(fromPull),
+    drafts: trusted.filter((p) => p.draft).map(fromPull),
+    outside: open.length - trusted.length,
     merged: closed
       .filter((p) => p.merged_at)
       .sort((a, b) => (b.merged_at ?? "").localeCompare(a.merged_at ?? ""))

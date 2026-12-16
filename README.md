@@ -53,6 +53,12 @@ redeploy (with the repository connected to its blueprint), and no survival run i
 conflicts is taken off the train and told why; if the branch moved meanwhile, the train leaves on the next check. It waits
 while the bot is paused, since a paused deployment can't be redeployed. Admins can ship at once (`src/train.ts`).
 
+**Who can put code in front of voters.** On a public repository anyone can open a pull request, and a Ship it vote merges
+it into the bot, which runs with its secrets. So the factory shows, and takes votes on, only pull requests from the coding
+agent's GitHub App (`TRUSTED_PR_AUTHORS`) and from the repository's maintainers (owner, members, collaborators). Others are
+left out, with a count. A vote approves one commit: if new commits arrive before the train leaves, the pull request comes
+off the train and its votes reset. Findings need no such check: only collaborators can label issues.
+
 Admins (`ADMIN_EMAILS`) can pass or reject anything. A pass decides once: the decision is claimed in Redis before GitHub is
 called, so two votes arriving together cannot merge twice. If GitHub refuses (a conflict, say), the card shows why and an
 admin can retry. Comments give the counts, never who voted.

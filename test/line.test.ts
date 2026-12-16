@@ -3,10 +3,11 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 // A fake GitHub that keeps issues, pull requests, labels, comments and merges in memory.
 process.env.GITHUB_TOKEN = "test-token";
 process.env.BOT_REPO = "owner/bot";
+process.env.TRUSTED_PR_AUTHORS = "coding-agent[bot]";
 delete process.env.REDIS_URL;
 
 type Issue = { number: number; title: string; labels: string[]; state: "open" | "closed"; reason?: string };
-type Pull = { number: number; title: string; state: "open" | "closed"; merged: boolean; draft?: boolean; refuseMerge?: string; body?: string; bot?: boolean };
+type Pull = { number: number; title: string; state: "open" | "closed"; merged: boolean; draft?: boolean; refuseMerge?: string; body?: string; bot?: boolean; outsider?: boolean };
 const gh = {
   issues: new Map<number, Issue>(),
   pulls: new Map<number, Pull>(),
@@ -23,7 +24,7 @@ beforeAll(() => {
     const path = url.pathname.replace("/repos/owner/bot", "");
     const ok = (data: unknown, status = 200) => Response.json(data, { status });
     const issueJson = (i: Issue) => ({ number: i.number, title: i.title, body: `About ${i.title}.`, html_url: `https://github.com/owner/bot/issues/${i.number}`, user: { login: "sentinel" }, labels: i.labels.map((name) => ({ name })), created_at: "2026-12-15T10:00:00Z" });
-    const pullJson = (p: Pull) => ({ number: p.number, title: p.title, body: p.body ?? "Fixes #1", html_url: `https://github.com/owner/bot/pull/${p.number}`, user: { login: p.bot ? "coding-agent[bot]" : "ada", type: p.bot ? "Bot" : "User" }, draft: !!p.draft, created_at: "2026-12-15T11:00:00Z", merged_at: p.merged ? "2026-12-15T12:00:00Z" : null, merge_commit_sha: p.merged ? "abc" : null, head: { sha: "def" }, labels: [] });
+    const pullJson = (p: Pull) => ({ number: p.number, title: p.title, body: p.body ?? "Fixes #1", html_url: `https://github.com/owner/bot/pull/${p.number}`, user: { login: p.bot ? "coding-agent[bot]" : p.outsider ? "stranger" : "maintainer", type: p.bot ? "Bot" : "User" }, author_association: p.bot ? "NONE" : p.outsider ? "FIRST_TIME_CONTRIBUTOR" : "COLLABORATOR", draft: !!p.draft, created_at: "2026-12-15T11:00:00Z", merged_at: p.merged ? "2026-12-15T12:00:00Z" : null, merge_commit_sha: p.merged ? "abc" : null, head: { sha: "def" }, labels: [] });
     let m: RegExpMatchArray | null;
 
     if (method === "GET" && path === "/issues") return ok([...gh.issues.values()].filter((i) => i.state === "open" && i.labels.includes("finding")).map(issueJson));
@@ -190,4 +191,21 @@ test("the coding agent's pull request that names no issue goes to the one approv
   const l = await line(person(0));
   expect(l.approved.find((a) => a.number === finding)?.linked?.[0]).toMatchObject({ number: pr, state: "open" });
   expect(l.pulls.find((p) => p.number === pr)?.fixes).toEqual([finding]);
+});
+
+test("pull requests from outside contributors are left out and can't be voted on", async () => {
+  await setup(1);
+  const outside = nextNumber++;
+  gh.pulls.set(outside, { number: outside, title: "Totally safe change", state: "open", merged: false, outsider: true });
+  await board(true);
+  const l = await line(person(0));
+  expect(l.pulls.map((p) => p.number)).not.toContain(outside);
+  expect(l.outside).toBeGreaterThanOrEqual(1);
+  await expect(vote(person(0), "pr", outside, "yes")).rejects.toMatchObject({ status: 404 });
+});
+
+test("a passed pull request's decision records the commit it approved", async () => {
+  const { pr } = await setup(1);
+  const t = await vote(person(0), "pr", pr, "yes");
+  expect(t.decision?.sha).toBe("def"); // the fake's head commit
 });

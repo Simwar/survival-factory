@@ -56,6 +56,7 @@ export async function line(viewer: Viewer | null) {
     approved: await withTally(v?.approved),
     pulls: await withTally(v?.pulls),
     drafts: v?.drafts ?? [],
+    outside: v?.outside ?? 0,
     merged: v?.merged ?? [],
     people: { active: q.active, activeDays: ACTIVE_DAYS, threshold: q.needed },
     train: await trainStatus().catch(() => null),
@@ -102,7 +103,7 @@ export async function overrule(admin: Viewer, kind: Kind, number: number, outcom
 
 async function decide(item: Item, d: Omit<Decision, "at" | "status">, retry = false): Promise<Decision> {
   const k = key(item.kind, item.number);
-  const decision: Decision = { ...d, at: new Date().toISOString(), status: "acting" };
+  const decision: Decision = { ...d, ...(item.kind === "pr" && item.headSha ? { sha: item.headSha } : {}), at: new Date().toISOString(), status: "acting" };
   if (!(await db.claim(k, decision))) {
     const existing = await db.decision(k);
     // Another vote decided it a moment ago: this vote still counted.

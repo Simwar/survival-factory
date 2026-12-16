@@ -26,6 +26,8 @@ export interface Decision {
   threshold: number;
   active: number;
   at: string;
+  /** For a pull request: the commit the vote approved. Another commit before it ships resets the vote. */
+  sha?: string;
   /** Whether GitHub has done it: labeled, merged or closed. */
   /** acting: GitHub is being updated. queued: on the release train (pull requests). */
   status: "acting" | "queued" | "done" | "failed";

@@ -387,6 +387,10 @@ function renderLine(l) {
   fill("approved", l.approved, (f) => card(f, approvedStatus(f)), "Nothing approved yet.");
   fill("pulls", l.pulls, (p) => card(p, prFlags(p) + votesHtml(p)), l.drafts.length ? `${l.drafts.length} draft${l.drafts.length === 1 ? "" : "s"} still being written.` : "No pull requests open.");
   fill("merged", l.merged, (p) => card(p), "Nothing merged yet.");
+  $("outside").hidden = !l.outside;
+  $("outside").textContent = l.outside
+    ? `${l.outside} pull request${l.outside === 1 ? "" : "s"} from outside contributors ${l.outside === 1 ? "is" : "are"} not shown: only the coding agent's and the maintainers' can be voted on.`
+    : "";
   // The tab says how much is waiting for a vote, so nobody has to scroll to find out.
   const waiting = [...l.findings, ...l.pulls].filter((i) => !i.tally?.decision || i.tally.decision.status === "failed").length;
   $("tab-line-badge").textContent = waiting || "";

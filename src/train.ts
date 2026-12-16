@@ -77,14 +77,30 @@ async function leave(trigger: Departure["trigger"], afterEpisode?: number): Prom
   if (!q.length) return null;
   const run: Departure = { at: new Date().toISOString(), trigger, afterEpisode, shipped: [], conflicts: [] };
 
-  // Drop what left the queue another way: merged or closed by hand.
+  // Drop what left the queue another way (merged or closed by hand), and what changed since its vote: a vote
+  // approves one commit, so new commits mean a new vote.
   const pulls: PullHead[] = [];
   for (const n of q) {
     const p = await gh<PullHead>("GET", `/repos/${REPO}/pulls/${n}`).catch(() => null);
-    if (p && p.state === "open") pulls.push(p);
-    else await dequeue([n]);
+    if (!p || p.state !== "open") {
+      await dequeue([n]);
+      continue;
+    }
+    const voted = (await db.decision(prKey(n)))?.sha;
+    if (voted && voted !== p.head.sha) {
+      await dequeue([n]);
+      await db.del(`decision:${prKey(n)}`);
+      await db.del(`votes:${prKey(n)}`);
+      await comment(n, `**Off the train**: new commits arrived after the vote passed (it approved \`${voted.slice(0, 7)}\`, the branch is now at \`${p.head.sha.slice(0, 7)}\`). The votes were reset: vote again in ${factory}.`).catch(() => {});
+      console.log(`[train] #${n} changed after its vote; votes reset`);
+      continue;
+    }
+    pulls.push(p);
   }
-  if (!pulls.length) return null;
+  if (!pulls.length) {
+    await board(true);
+    return null;
+  }
 
   const base = (await gh<{ object: { sha: string } }>("GET", `/repos/${REPO}/git/ref/heads/${BRANCH}`)).object.sha;
   const staging = `factory/release-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;

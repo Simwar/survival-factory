@@ -193,3 +193,17 @@ test("a pull request merged or closed by hand leaves the queue without shipping"
   expect(await queued()).toEqual([]);
   expect(gh.mainUpdates).toBe(0);
 });
+
+test("a pull request with new commits since its vote leaves the train, and its votes reset", async () => {
+  const a = await passedPull();
+  const d = await store.db.decision(`pr:${a}`);
+  await store.db.putDecision(`pr:${a}`, { ...d!, sha: "an-older-commit" }); // the vote approved another commit
+  await store.db.setVote(`pr:${a}`, "user-1", "yes");
+  world.timer = "ended";
+  expect(await trainTick()).toBeNull();
+  expect(gh.mainUpdates).toBe(0);
+  expect(await queued()).toEqual([]);
+  expect(await store.db.decision(`pr:${a}`)).toBeNull();
+  expect(await store.db.votes(`pr:${a}`)).toEqual({});
+  expect(gh.comments.find((c) => c.number === a)!.body).toContain("new commits arrived after the vote passed");
+});

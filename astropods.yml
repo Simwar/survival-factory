@@ -73,6 +73,11 @@ agent:
       default: "3"
       optional: true
       description: Findings the sentinel files as new GitHub issues per run, at most.
+    - name: TRUSTED_PR_AUTHORS
+      datatype: string
+      default: survival-factory-coding-agent[bot]
+      optional: true
+      description: Comma-separated GitHub logins whose pull requests can be voted on, besides the repository's maintainers (owner, members, collaborators). The coding agent's GitHub App by default.
     - name: SEASON
       datatype: string
       default: auto
