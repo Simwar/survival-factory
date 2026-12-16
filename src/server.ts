@@ -2,7 +2,7 @@
 // line where people vote on findings and pull requests.
 import { join } from "node:path";
 import { botInfo, clearResults, cost, gameState, newEpisode, signals, timerResults, timerState } from "./bot";
-import { board, ensureLabels, REPO } from "./github";
+import { board, canLabel, ensureLabels, REPO } from "./github";
 import { viewer, type Viewer } from "./identity";
 import { line, LineError, overrule, sweep, vote, type Kind } from "./line";
 import { runSentinel, scheduleSentinel, sentinelRunning, sentinelStatus } from "./sentinel/run";
@@ -155,6 +155,11 @@ async function warm() {
     await ensureLabels();
     const gh = await board();
     console.log(gh.error ? `[factory] github: ${gh.error}` : `[factory] github ${REPO}: ${gh.value?.findings.length} findings to vote on, ${gh.value?.approved.length} approved, ${gh.value?.pulls.length} pull requests`);
+    const probe = gh.value?.findings[0] ?? gh.value?.approved[0];
+    if (probe) {
+      const ok = await canLabel(probe.number);
+      console.log(ok === true ? "[factory] github: the token can label issues" : `[factory] github: the token cannot label issues, so approving and filing findings will fail: ${ok}`);
+    }
   }
 }
 void warm();

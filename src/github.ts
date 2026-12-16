@@ -233,6 +233,19 @@ export async function mergePull(number: number, title: string): Promise<string> 
   return r.sha;
 }
 
+/**
+ * Whether the token may label issues (Issues: write), which approving a finding and filing one need. It adds
+ * a label the issue already has, which changes nothing.
+ */
+export async function canLabel(issue: number): Promise<true | string> {
+  try {
+    await gh("POST", `/repos/${REPO}/issues/${issue}/labels`, { labels: [LABELS.finding.name] });
+    return true;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
 /** Create the factory's labels if they are missing. Says in the logs what the token cannot do. */
 export async function ensureLabels(): Promise<void> {
   for (const label of Object.values(LABELS)) {
