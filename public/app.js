@@ -249,9 +249,12 @@ function renderPeople(p) {
 
 const VERB = { finding: ["Build it", "Not now"], pr: ["Ship it", "Not yet"] };
 
+let trainInfo = null;
+
 function decidedText(d) {
   const what = d.outcome === "passed" ? "Passed" : "Rejected";
   const how = d.by === "admin" ? `by an admin${d.actor ? ` (${esc(d.actor)})` : ""}` : `by vote, ${d.yes} to ${d.no}`;
+  if (d.status === "queued") return `<p class="decided queued">${what} ${how}. On the release train: it ships ${esc(trainInfo?.departs ?? "when the running episode ends")}.</p>`;
   if (d.status === "failed") return `<p class="decided failed">${what} ${how}, but GitHub refused: ${esc(d.error)}</p>`;
   if (d.status === "acting") return `<p class="decided">${what} ${how}. Updating GitHub…</p>`;
   return `<p class="decided">${what} ${how}.</p>`;
@@ -319,7 +322,20 @@ function fill(id, items, render, empty) {
   $(id).innerHTML = items.length ? items.map(render).join("") : `<li class="empty">${empty}</li>`;
 }
 
+function renderTrain(t) {
+  const el = $("train");
+  trainInfo = t;
+  if (!t || !t.queued.length) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  const list = t.queued.map((n) => `#${n}`).join(", ");
+  el.innerHTML = `<b>Release train</b>: ${list} ${t.queued.length === 1 ? "ships" : "ship together"} ${esc(t.departs)}.${me?.admin ? ' <button type="button" data-ship-now>Ship now</button>' : ""}`;
+}
+
 function renderLine(l) {
+  renderTrain(l.train);
   fill("findings", l.findings, (f) => card(f, votesHtml(f)), "No findings yet. The sentinel files them from the bot's traces.");
   fill("approved", l.approved, (f) => card(f, approvedStatus(f)), "Nothing approved yet.");
   fill("pulls", l.pulls, (p) => card(p, prFlags(p) + votesHtml(p)), l.drafts.length ? `${l.drafts.length} draft${l.drafts.length === 1 ? "" : "s"} still being written.` : "No pull requests open.");
@@ -340,6 +356,19 @@ async function pollLine() {
 }
 
 document.querySelector(".line").addEventListener("click", async (e) => {
+  const ship = e.target.closest("button[data-ship-now]");
+  if (ship) {
+    if (!confirm("Ship the queued pull requests now, without waiting for the episode to end? The bot redeploys and the running episode is cut short.")) return;
+    ship.disabled = true;
+    try {
+      await postJSON("/api/admin/ship-now", {});
+    } catch (err) {
+      alert(err.message || err);
+    } finally {
+      pollLine();
+    }
+    return;
+  }
   const button = e.target.closest("button[data-vote], button[data-overrule]");
   if (!button) return;
   const el = button.closest(".card");

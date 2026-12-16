@@ -140,7 +140,7 @@ export const timerResults = () =>
 // The controller's admin password: its default unless the bot was deployed with ADMIN_PASSWORD.
 const TIMER_ADMIN_PASSWORD = process.env.TIMER_ADMIN_PASSWORD || "astrorules";
 
-async function timerAdmin(path: string): Promise<void> {
+async function timerAdmin(path: string, body?: unknown): Promise<void> {
   const { value: bot } = await botInfo();
   if (!bot?.timerUrl) throw new Error("the bot has no timer URL");
   if (bot.running === false) throw new Error(`the bot is ${bot.status}`);
@@ -152,12 +152,17 @@ async function timerAdmin(path: string): Promise<void> {
   });
   if (!login.ok) throw new Error(`the timer refused the admin password (${login.status})`);
   const { token } = (await login.json()) as { token: string };
-  const res = await fetch(`${bot.timerUrl}${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) });
+  const res = await fetch(`${bot.timerUrl}${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15_000),
+  });
   if (!res.ok) throw new Error(`timer ${path} answered ${res.status}`);
 }
 
 /** End the running episode and start a new world. */
-export const newEpisode = () => timerAdmin("/survival/reset");
+export const newEpisode = () => timerAdmin("/survival/reset", { reason: "new episode started by an admin in the Survival Factory" });
 
 /** Forget every episode result, on the timer and in the factory's saved copy. */
 export async function clearResults(): Promise<void> {

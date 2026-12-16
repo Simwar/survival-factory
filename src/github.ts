@@ -20,7 +20,7 @@ export class GitHubError extends Error {
   }
 }
 
-async function gh<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function gh<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = process.env.GITHUB_TOKEN;
   if (!token) throw new GitHubError("GITHUB_TOKEN is not set", 0);
   const res = await fetch(`${API}${path}`, {
@@ -256,15 +256,6 @@ export async function closeIssue(number: number, reason: "completed" | "not_plan
 
 export async function closePull(number: number): Promise<void> {
   await gh("PATCH", `/repos/${REPO}/pulls/${number}`, { state: "closed" });
-}
-
-export async function mergePull(number: number, title: string): Promise<string> {
-  const r = await gh<{ sha: string; merged: boolean; message: string }>("PUT", `/repos/${REPO}/pulls/${number}/merge`, {
-    merge_method: "squash",
-    commit_title: `${title} (#${number})`,
-  });
-  if (!r.merged) throw new GitHubError(r.message || "GitHub did not merge it", 409);
-  return r.sha;
 }
 
 /**

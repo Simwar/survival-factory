@@ -71,6 +71,7 @@ afterAll(() => {
 const { line, vote, overrule, LineError } = await import("../src/line");
 const { touch, resetMemoryStore } = await import("../src/store");
 const { board } = await import("../src/github");
+const { queued } = await import("../src/train");
 
 const person = (n: number, admin = false) => ({ id: `user-${n}`, name: `Person ${n}`, admin });
 let nextNumber = 100;
@@ -124,27 +125,27 @@ test("a decided finding takes no more votes, and moves to approved", async () =>
   expect(l.approved.find((f) => f.number === finding)?.tally.decision?.status).toBe("done");
 });
 
-test("a pull request that passes is merged once, even when votes race", async () => {
+test("a pull request that passes goes on the release train once, even when votes race", async () => {
   const { pr } = await setup(2); // threshold 1
   const results = await Promise.all([vote(person(0), "pr", pr, "yes"), vote(person(1), "pr", pr, "yes")]);
   expect(results.every((t) => t.decision?.outcome === "passed")).toBe(true);
-  expect(gh.pulls.get(pr)!.merged).toBe(true);
-  expect(gh.comments.filter((c) => c.number === pr).length).toBe(1);
+  const l = await line(person(0));
+  expect(l.pulls.find((p) => p.number === pr)?.tally.decision?.status).toBe("queued");
+  expect(gh.pulls.get(pr)!.merged).toBe(false); // merged later, when the episode ends (test/train.test.ts)
+  expect(await queued()).toContain(pr);
+  const notes = gh.comments.filter((c) => c.number === pr);
+  expect(notes.length).toBe(1);
+  expect(notes[0]!.body).toContain("**Ship it**: passed");
+  expect(notes[0]!.body).toContain("together with any other pull request that passes before then");
+  await expect(vote(person(2), "pr", pr, "no")).rejects.toMatchObject({ status: 409 });
 });
 
-test("a refused merge is recorded, and an admin can retry it", async () => {
-  const { pr } = await setup(1);
-  gh.pulls.get(pr)!.refuseMerge = "Pull Request is not mergeable";
-  const t = await vote(person(0), "pr", pr, "yes");
-  expect(t.decision).toMatchObject({ outcome: "passed", status: "failed" });
-  expect(t.decision?.error).toContain("not mergeable");
-  expect(gh.pulls.get(pr)!.merged).toBe(false);
-
+test("an admin can pass a pull request onto the train, but not someone else", async () => {
+  const { pr } = await setup(5);
   await expect(overrule(person(1), "pr", pr, "passed")).rejects.toMatchObject({ status: 403 });
-  gh.pulls.get(pr)!.refuseMerge = undefined;
   const d = await overrule(person(9, true), "pr", pr, "passed");
-  expect(d).toMatchObject({ outcome: "passed", by: "admin", status: "done" });
-  expect(gh.pulls.get(pr)!.merged).toBe(true);
+  expect(d).toMatchObject({ outcome: "passed", by: "admin", status: "queued" });
+  expect(await queued()).toContain(pr);
 });
 
 test("an admin can reject a finding: labeled, commented and closed as not planned", async () => {

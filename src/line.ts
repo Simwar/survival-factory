@@ -1,9 +1,10 @@
 // The production line: findings get "Build it" votes, pull requests get "Ship it" votes. A finding that
 // passes gets the `approved` label (the room's GitHub observer hands it to the coding agent); a pull request that passes is
 // merged. Admins can pass or reject anything.
-import { addLabel, board, closeIssue, closePull, comment, LABELS, mergePull, type Board, type Item } from "./github";
+import { addLabel, board, closeIssue, closePull, comment, LABELS, type Board, type Item } from "./github";
 import type { Viewer } from "./identity";
 import { ACTIVE_DAYS, activePeople, db, passes, threshold, type Decision, type Vote } from "./store";
+import { departure, enqueue, trainStatus } from "./train";
 
 export type Kind = Item["kind"];
 const key = (kind: Kind, number: number) => `${kind}:${number}`;
@@ -57,6 +58,7 @@ export async function line(viewer: Viewer | null) {
     drafts: v?.drafts ?? [],
     merged: v?.merged ?? [],
     people: { active: q.active, activeDays: ACTIVE_DAYS, threshold: q.needed },
+    train: await trainStatus().catch(() => null),
     at: b.at,
     error: b.error,
   };
@@ -110,8 +112,7 @@ async function decide(item: Item, d: Omit<Decision, "at" | "status">, retry = fa
     await db.putDecision(k, decision);
   }
   try {
-    await act(item, decision);
-    decision.status = "done";
+    decision.status = await act(item, decision);
   } catch (err) {
     decision.status = "failed";
     decision.error = err instanceof Error ? err.message : String(err);
@@ -127,7 +128,7 @@ function why(d: Decision): string {
   return `by ${d.yes} yes to ${d.no} no. It needed ${d.threshold} yes: half of the ${d.active} ${d.active === 1 ? "person" : "people"} active in the last ${ACTIVE_DAYS} days`;
 }
 
-async function act(item: Item, d: Decision): Promise<void> {
+async function act(item: Item, d: Decision): Promise<Decision["status"]> {
   if (item.kind === "finding" && d.outcome === "passed") {
     await addLabel(item.number, LABELS.approved.name);
     await comment(item.number, `**Build it**: approved in ${factory} ${why(d)}.\n\nThe \`${LABELS.approved.name}\` label hands it to the coding agent, which writes the fix.`);
@@ -136,12 +137,16 @@ async function act(item: Item, d: Decision): Promise<void> {
     await comment(item.number, `**Not now**: rejected in ${factory} ${why(d)}.`);
     await closeIssue(item.number, "not_planned");
   } else if (d.outcome === "passed") {
-    await mergePull(item.number, item.title);
-    await comment(item.number, `**Ship it**: merged by ${factory}, voted ${why(d)}.`);
+    // On the release train: it ships with the others when the running episode ends (src/train.ts).
+    await enqueue(item.number);
+    const { when } = await departure().catch(() => ({ when: "when the running episode ends" }));
+    await comment(item.number, `**Ship it**: passed in ${factory} ${why(d)}.\n\nIt merges ${when}, together with any other pull request that passes before then, so the bot gets one new build and no survival run is cut short.`);
+    return "queued";
   } else {
     await comment(item.number, `**Not shipped**: closed in ${factory} ${why(d)}.`);
     await closePull(item.number);
   }
+  return "done";
 }
 
 /** Re-check every open item: the threshold moves as people come and go. */

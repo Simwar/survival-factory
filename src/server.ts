@@ -6,6 +6,7 @@ import { board, canLabel, ensureLabels, REPO } from "./github";
 import { viewer, type Viewer } from "./identity";
 import { line, LineError, overrule, sweep, vote, type Kind } from "./line";
 import { runSentinel, scheduleSentinel, sentinelRunning, sentinelStatus } from "./sentinel/run";
+import { depart, startTrain } from "./train";
 import { ACTIVE_DAYS, activePeople, storeKind, threshold, touch } from "./store";
 
 const PORT = Number(process.env.PORT || 80);
@@ -90,6 +91,12 @@ async function post(path: string, req: Request, who: Viewer | null): Promise<Res
       console.log(`[factory] ${path.split("/").pop()} by an admin`);
       return json({ ok: true });
     }
+    case "/api/admin/ship-now": {
+      if (!who.admin) return json({ error: "Only admins can do that" }, 403);
+      const run = await depart("admin");
+      console.log("[factory] ship-now by an admin");
+      return json({ ok: true, departure: run });
+    }
     case "/api/admin/run-sentinel": {
       if (!who.admin) return json({ error: "Only admins can do that" }, 403);
       if (sentinelRunning()) return json({ ok: true, already: true });
@@ -169,3 +176,4 @@ void warm();
 if (process.env.GITHUB_TOKEN) setInterval(() => void sweep(), 5 * 60_000);
 
 scheduleSentinel();
+if (process.env.GITHUB_TOKEN) startTrain();

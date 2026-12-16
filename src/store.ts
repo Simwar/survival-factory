@@ -27,7 +27,8 @@ export interface Decision {
   active: number;
   at: string;
   /** Whether GitHub has done it: labeled, merged or closed. */
-  status: "acting" | "done" | "failed";
+  /** acting: GitHub is being updated. queued: on the release train (pull requests). */
+  status: "acting" | "queued" | "done" | "failed";
   error?: string;
 }
 

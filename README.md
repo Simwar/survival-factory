@@ -44,7 +44,14 @@ people it needs 2. Open proposals are checked again every 5 minutes, because the
 | | Passes | Admin rejects |
 |---|---|---|
 | Finding (issue labeled `finding`) | adds `approved` and a comment: the hand-off to the coding agent | adds `rejected`, comments, closes as not planned |
-| Pull request (open, not a draft) | squash-merges it and comments | comments and closes it |
+| Pull request (open, not a draft) | queues it on the release train, which merges it when the episode ends | comments and closes it |
+
+**The release train.** A pull request that passes isn't merged at once. It waits for the running episode to end, then
+every pull request that passed ships together as one push to the default branch: the factory merges them into a temporary
+`factory/release-…` branch and moves the default branch to it in one update. So the bot gets one new build and one
+redeploy (with the repository connected to its blueprint), and no survival run is cut short. A pull request that
+conflicts is taken off the train and told why; if the branch moved meanwhile, the train leaves on the next check. It waits
+while the bot is paused, since a paused deployment can't be redeployed. Admins can ship at once (`src/train.ts`).
 
 Admins (`ADMIN_EMAILS`) can pass or reject anything. A pass decides once: the decision is claimed in Redis before GitHub is
 called, so two votes arriving together cannot merge twice. If GitHub refuses (a conflict, say), the card shows why and an
