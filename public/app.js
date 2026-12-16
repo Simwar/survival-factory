@@ -196,6 +196,10 @@ function renderBot(bot) {
   empty.hidden = true;
 }
 
+// The worlds the bot has played. Results are kept per seed: builds compare only on the same world.
+const WORLDS = { "31415926": "flower forest", "2405702833391291295": "snowy taiga" };
+const worldName = (seed) => WORLDS[seed] ?? `seed ${seed}`;
+
 function renderBuilds(results) {
   if (!results) return; // keep what is shown until the timer answers
   const builds = results.builds ?? [];
@@ -217,7 +221,7 @@ function renderBuilds(results) {
       ].filter(Boolean).join(" · ");
       return `
         <div class="build${b.build === current ? " current" : ""}">
-          <div class="name" title="${esc(b.build)}">${esc(b.build.slice(0, 12))}<small>${esc(b.model ?? "")} · ${esc(b.difficulty)}</small></div>
+          <div class="name" title="${esc(b.build)} · seed ${esc(b.seed)}">${esc(b.build.slice(0, 12))}<small>${esc(worldName(b.seed))} · ${esc(b.difficulty)}</small></div>
           <div class="track" title="median ${clockText(median)}, best ${clockText(b.bestTicks ?? 0)}">
             <div class="fill" style="width:${(median / max) * 100}%"></div>
             <div class="best" style="left:calc(${((b.bestTicks ?? 0) / max) * 100}% - 1px)"></div>
