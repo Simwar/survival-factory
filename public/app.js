@@ -104,9 +104,18 @@ function renderGame(game, timer) {
   const s = game?.state;
   // Only a live state from the bot in the running episode: a stopped bot's last state would mislead.
   const fresh = s && game.playing && game.stateAt && Date.now() - new Date(game.stateAt).getTime() < 30_000 && timer?.playing;
-  $("now").hidden = !fresh;
+  // The panel stays in place and says why it's empty, so the page keeps its shape while the bot is away.
+  $("now").classList.toggle("off", !fresh);
   $("hud-vitals").hidden = !fresh;
-  if (!fresh) return;
+  if (!fresh) {
+    const stopped = lastBot?.running === false;
+    $("now-off").textContent = stopped
+      ? `The bot is ${lastBot.status}. Its health, inventory and actions show here again when it runs.`
+      : timer && !timer.playing
+        ? "Between episodes: a new world is being made, and the bot joins it in a moment."
+        : "Waiting for the bot's live state…";
+    return;
+  }
 
   const g = s.gameplay ?? {};
   meter("hp-bar", "hp", g.health);
@@ -153,8 +162,10 @@ function drawClock() {
 // ---- Everything else, every 30s -------------------------------------------------------------------------
 
 let viewUrl = null;
+let lastBot = null;
 
 function renderBot(bot) {
+  lastBot = bot;
   // A stopped bot has no view to show, and its timer stops answering.
   const stopped = bot?.running === false;
   const empty = $("view-empty");

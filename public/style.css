@@ -214,3 +214,8 @@ button.danger { color: var(--red); }
 .train { font-size: 12.5px; padding: 8px 10px; margin: 0 0 10px; border: 1px dashed var(--sky); color: var(--ink); }
 .train button { margin-left: 6px; font-size: 11px; padding: 3px 7px; color: var(--gold); border-color: rgba(242, 193, 78, 0.35); background: transparent; }
 .decided.queued { color: var(--sky); }
+
+/* The live panel while the bot is away */
+.now .now-off { display: none; grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; }
+.now.off .now-off { display: block; }
+.now.off .now-col { display: none; }
