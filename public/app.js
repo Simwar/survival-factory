@@ -1,4 +1,15 @@
 const $ = (id) => document.getElementById(id);
+
+// ---- Tabs: #live, #line, #how ----------------------------------------------------------------------------
+
+const TABS = ["live", "line", "how"];
+function showTab() {
+  const tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "live";
+  document.querySelectorAll("[data-tab]").forEach((el) => (el.hidden = el.dataset.tab !== tab));
+  document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === `#${tab}`));
+}
+addEventListener("hashchange", showTab);
+showTab();
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const TICKS_PER_SEC = 20;
@@ -221,7 +232,7 @@ function renderEpisodes(results) {
     return;
   }
   $("episodes").innerHTML = recent
-    .slice(0, 8)
+    .slice(0, 6)
     .map((r) => {
       const cause = r.outcome === "died" ? (r.cause || "cause unknown").replace(new RegExp(`^${r.bot}\\s+`), "") : r.cause || "";
       return `<li><span class="out ${esc(r.outcome)}">${esc(r.outcome)}</span><span class="cause" title="${esc(cause)}">#${r.episode} ${esc(cause)}</span><span class="num">${clockText(r.survivedTicks)}</span></li>`;
@@ -366,6 +377,10 @@ function renderLine(l) {
   fill("approved", l.approved, (f) => card(f, approvedStatus(f)), "Nothing approved yet.");
   fill("pulls", l.pulls, (p) => card(p, prFlags(p) + votesHtml(p)), l.drafts.length ? `${l.drafts.length} draft${l.drafts.length === 1 ? "" : "s"} still being written.` : "No pull requests open.");
   fill("merged", l.merged, (p) => card(p), "Nothing merged yet.");
+  // The tab says how much is waiting for a vote, so nobody has to scroll to find out.
+  const waiting = [...l.findings, ...l.pulls].filter((i) => !i.tally?.decision || i.tally.decision.status === "failed").length;
+  $("tab-line-badge").textContent = waiting || "";
+  $("tab-line-badge").title = waiting ? `${waiting} waiting for a vote` : "";
   $("n-findings").textContent = l.findings.length || "";
   $("n-approved").textContent = l.approved.length || "";
   $("n-pulls").textContent = l.pulls.length || "";

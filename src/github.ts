@@ -95,6 +95,7 @@ function summary(body: string | null): string {
   const text = (body ?? "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/```[\s\S]*?```/g, "")
+    .replace(/^#+ .*$/gm, "") // headings ("## What") are not a summary
     .split(/\n\s*\n/)
     .map((p) => p.replace(/^#+\s*/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim())
     // "Fixes #12" on its own is shown as a flag, not as the summary.
