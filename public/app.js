@@ -21,13 +21,27 @@ const ago = (iso) => {
 // which a fetch cannot follow (it surfaces as "Failed to fetch"). Not following redirects makes that visible.
 const EXPIRED = "Your sign-in has expired. Reload the page to sign in again.";
 
+// Each request after the session lapses starts a new sign-in at the load balancer and replaces its sign-in
+// cookie, so a sign-in finished in this or another tab can fail with 401. So polling stops at the first sign.
+const timers = [];
+let expired = false;
+
+function every(fn, ms) {
+  timers.push(setInterval(fn, ms));
+}
+
 function signedOut() {
-  const bar = $("session");
-  if (bar) bar.hidden = false;
+  if (!expired) {
+    expired = true;
+    timers.forEach(clearInterval);
+    const bar = $("session");
+    if (bar) bar.hidden = false;
+  }
   return new Error(EXPIRED);
 }
 
 async function getJSON(path) {
+  if (expired) throw new Error(EXPIRED);
   const res = await fetch(path, { headers: { Accept: "application/json" }, redirect: "manual" });
   if (res.type === "opaqueredirect") throw signedOut();
   if (!res.ok) throw new Error(`${path} answered ${res.status}`);
@@ -50,6 +64,7 @@ getJSON("/api/me")
   .catch(() => {});
 
 async function postJSON(path, body) {
+  if (expired) throw new Error(EXPIRED);
   const res = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Factory": "1" },
@@ -473,9 +488,9 @@ async function pollOverview() {
 
 pollLive();
 pollOverview();
-setInterval(pollLive, 2000);
-setInterval(pollOverview, 30000);
-setInterval(pollLine, 20000);
+every(pollLive, 2000);
+every(pollOverview, 30000);
+every(pollLine, 20000);
 pollSentinel();
-setInterval(pollSentinel, 30000);
+every(pollSentinel, 30000);
 setInterval(drawClock, 250);
