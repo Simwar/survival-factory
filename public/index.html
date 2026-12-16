@@ -4,14 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Survival Factory</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;600;700&display=swap">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="top">
     <div class="brand">
-      <span class="mark" aria-hidden="true"></span>
+      <a class="mark" href="https://astropods.com" target="_blank" rel="noopener" title="Built on Astropods"><img src="/astro-mark.svg" alt="Astropods" width="30" height="27"></a>
       <div>
-        <h1>Survival Factory</h1>
+        <h1>Survival Factory <span class="edition" id="edition"></span></h1>
         <p class="sub">An AI bot learns to survive. Every merged change is a new build, and the timer says if it helped.</p>
       </div>
     </div>
@@ -20,11 +23,25 @@
       <a href="#line">Production line <span class="badge" id="tab-line-badge"></span></a>
       <a href="#how">How it works</a>
     </nav>
+    <button type="button" class="snow-toggle" id="snow-toggle" hidden title="Snow on or off">&#10052;</button>
     <div class="who" id="who"></div>
+    <div class="garland" aria-hidden="true"></div>
   </header>
+  <canvas class="snow" id="snow" aria-hidden="true"></canvas>
 
   <div class="session" id="session" hidden>
     Your sign-in has expired, so votes and live updates stopped. <button type="button" onclick="location.assign('/')">Sign in again</button>
+  </div>
+
+  <div class="cta-strip" data-tab="live">
+    <div class="cta-text">
+      <b id="cta-title" data-xmas="Help the bot survive Christmas.">Help the bot survive.</b>
+      <span id="cta-sub">It plays on its own, but you decide which fixes it gets: vote on what the sentinel found, and on the code the coding agent writes.</span>
+    </div>
+    <div class="cta-actions">
+      <a class="btn primary" href="#line">Vote on fixes <span class="cta-count" id="cta-count"></span> &rarr;</a>
+      <a class="btn ghost" href="#how">How it works</a>
+    </div>
   </div>
 
   <main class="floor" data-tab="live">
@@ -32,6 +49,7 @@
       <div class="screen">
         <iframe id="view" title="The bot, seen from behind (drag to orbit, scroll to zoom)" allow="fullscreen"></iframe>
         <div class="screen-empty" id="view-empty">Waiting for the bot's view…</div>
+        <canvas class="screen-snow" id="screen-snow" aria-hidden="true"></canvas>
         <div class="hud">
           <div class="hud-row">
             <span class="pill" id="ep-state">—</span>
@@ -136,104 +154,65 @@
         <ol class="cards" id="pulls"></ol>
       </div>
       <div class="column">
-        <h3>Merged</h3>
-        <p class="hint">Each one is a new build.</p>
+        <h3 data-xmas="Delivered">Merged</h3>
+        <p class="hint" data-xmas="Delivered to the bot: each one is a new build.">Each one is a new build.</p>
         <ol class="cards" id="merged"></ol>
       </div>
     </div>
   </section>
 
   <section class="how" data-tab="how" hidden>
-    <div class="how-intro">
-      <h2>How the Survival Factory works</h2>
-      <p>An AI bot plays Minecraft survival on hard, on the same world every time, and a timer measures how long each
-        episode lasts. A sentinel reads what the bot did and files what keeps going wrong. You decide what gets fixed and
-        what ships. A coding agent writes each fix, and the timer measures the new build the same way, so the chart shows
-        whether the bot is getting better. It is three agents and a room, all on <a href="https://astropods.com" target="_blank" rel="noopener">Astropods</a>.</p>
+    <div class="how-hero reveal">
+      <a class="eyebrow" href="https://astropods.com" target="_blank" rel="noopener"><img src="/astro-mark.svg" alt="" width="18" height="16"> Built on Astropods</a>
+      <h2>An AI bot that gets better at surviving, <span class="grad">one merged fix at a time</span></h2>
+      <p>A Claude bot plays Minecraft survival on the same world every time, and a timer measures how long it lasts. A sentinel
+        reads what it did and files what keeps going wrong. You vote on what gets fixed and what ships. A coding agent writes
+        each fix, and the next build is measured the same way. Three agents and a room, running on Astropods.</p>
+      <div class="how-stats" id="how-stats"></div>
     </div>
 
-    <ol class="loop">
-      <li>
-        <h3>The bot plays</h3>
-        <p>A Claude bot (Mindcraft CE, Claude Sonnet 5.5) gets one instruction: survive as long as you can. It sees only
-          what a player could see. Each episode is a fresh copy of the same world, and ends at its first death or after two
-          Minecraft days.</p>
-        <p class="feat"><b>Astropods</b> An agent deployment with a custom container beside it, running the Minecraft
-          server and the survival timer. Public ports serve the 3D view and the timer. Fixed CPU and memory.</p>
-      </li>
-      <li>
-        <h3>Every turn is traced</h3>
-        <p>Each model call, tool call and death is an OpenTelemetry span, with what the bot saw, said and did.</p>
-        <p class="feat"><b>Astropods</b> Observability: traces, token usage and model spend per agent.</p>
-      </li>
-      <li>
-        <h3>The sentinel files findings</h3>
-        <p>Every 15 minutes the sentinel reads the bot's new traces, groups the failures into issues, tracks them across
-          runs, and writes a fix prompt for each (Claude Opus 5.5). A new issue becomes a GitHub issue labeled
-          <code>finding</code>.</p>
-        <p class="feat"><b>Astropods</b> A machine app (client credentials) reads the bot's traces and usage through the
-          Astropods API. The sentinel runs inside this page's own deployment.</p>
-      </li>
-      <li>
-        <h3>You vote Build it</h3>
-        <p>Any signed-in Astropods user can vote, once per finding. It passes with half the people active this week and
-          more yes than no. Admins can overrule. A pass adds the <code>approved</code> label.</p>
-        <p class="feat"><b>Astropods</b> Sign-in on agent apps: each request carries a signed identity, checked before a
-          vote counts. Access control lets anyone signed in open this page.</p>
-      </li>
-      <li>
-        <h3>A room hands the task to the coding agent</h3>
-        <p>The room watches the bot's repository. When a finding is labeled <code>approved</code> through this page, the
-          room creates a task, and its overseer gives it to the agent whose job is to open pull requests.</p>
-        <p class="feat"><b>Astropods</b> Rooms, a GitHub observer with a trigger (issue labeled <code>approved</code>),
-          jobs (<code>code.pr</code>), and the agent mesh that delivers the task.</p>
-      </li>
-      <li>
-        <h3>The coding agent opens a pull request</h3>
-        <p>It clones the repository in a sandbox, makes the smallest change that fixes the finding, runs the tests, and
-          opens a pull request as its own GitHub App that says <code>Fixes #</code> and the finding's number (Claude Opus 4.8).</p>
-        <p class="feat"><b>Astropods</b> An agent deployment with a sandbox for running code, a Postgres store for its
-          conversations, and secrets for its GitHub App key.</p>
-      </li>
-      <li>
-        <h3>You vote Ship it</h3>
-        <p>A pull request that passes boards the release train. When the running episode ends, every pull request that
-          passed ships together as one push, so the bot gets one new build and no survival run is cut short.</p>
-      </li>
-      <li>
-        <h3>Astropods builds and redeploys the bot</h3>
-        <p>Each push to the bot's main branch builds a new version and deploys it. The new bot starts a fresh episode.</p>
-        <p class="feat"><b>Astropods</b> GitHub builds: a repository connected to the blueprint, and a deploy file that
-          names the branch, the model, the secrets and the resources.</p>
-      </li>
-      <li>
-        <h3>The timer compares builds</h3>
-        <p>Results are kept per build, on the same world and difficulty. The Builds chart compares their median survival,
-          and the loop starts again.</p>
-      </li>
-    </ol>
-
-    <div class="panel how-table">
-      <h2>Astropods features in use</h2>
-      <table>
-        <thead><tr><th>Feature</th><th>Used for</th></tr></thead>
-        <tbody>
-          <tr><td>Agent deployments from blueprints</td><td>The bot, this page, and the coding agent</td></tr>
-          <tr><td>Custom containers and knowledge stores</td><td>The Minecraft server and timer; Redis for votes and the sentinel's memory; Postgres for the coding agent</td></tr>
-          <tr><td>Public ports</td><td>The bot's 3D view and its timer</td></tr>
-          <tr><td>Agent apps with sign-in and access control</td><td>This page: anyone signed in, with a signed identity per request</td></tr>
-          <tr><td>Observability</td><td>The bot's traces, token usage and spend</td></tr>
-          <tr><td>Machine apps</td><td>The sentinel reading the bot's traces through the API</td></tr>
-          <tr><td>Rooms, observers, jobs and the agent mesh</td><td>Turning an approved finding into a task for the coding agent</td></tr>
-          <tr><td>Sandboxes</td><td>The coding agent running the bot's tests</td></tr>
-          <tr><td>GitHub builds and deploy files</td><td>A new build and redeploy on every merge</td></tr>
-          <tr><td>Secrets</td><td>Model, GitHub and machine app credentials, referenced from deploy files</td></tr>
-        </tbody>
-      </table>
-      <p class="hint">Source: <a href="https://github.com/Simwar/astro-mindcraft-ce" target="_blank" rel="noopener">the bot</a>,
-        <a href="https://github.com/Simwar/survival-factory" target="_blank" rel="noopener">this page</a>,
-        <a href="https://github.com/Simwar/sentinel" target="_blank" rel="noopener">the sentinel</a>.</p>
+    <div class="loop-stage reveal">
+      <div class="ring" id="ring">
+        <svg class="ring-svg" viewBox="0 0 600 600" aria-hidden="true">
+          <defs>
+            <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" class="ring-stop-a"/>
+              <stop offset="1" class="ring-stop-b"/>
+            </linearGradient>
+            <radialGradient id="spark-grad">
+              <stop offset="0" stop-color="#fff"/>
+              <stop offset="0.4" class="ring-stop-a"/>
+              <stop offset="1" stop-opacity="0" class="ring-stop-a"/>
+            </radialGradient>
+          </defs>
+          <circle class="ring-track" cx="300" cy="300" r="240"/>
+          <circle class="ring-flow" cx="300" cy="300" r="240"/>
+          <circle class="ring-spark" id="ring-spark" r="16" cx="300" cy="60" fill="url(#spark-grad)"/>
+        </svg>
+        <div class="ring-nodes" id="ring-nodes"></div>
+        <div class="ring-center" id="ring-center" aria-live="polite"></div>
+      </div>
+      <div class="loop-controls">
+        <button type="button" id="loop-prev" aria-label="Previous step">&larr;</button>
+        <button type="button" id="loop-play" aria-label="Pause the tour">Pause</button>
+        <button type="button" id="loop-next" aria-label="Next step">&rarr;</button>
+      </div>
     </div>
+
+    <h3 class="how-sub reveal">The Astropods features doing the work</h3>
+    <div class="features" id="features"></div>
+
+    <div class="how-cta reveal">
+      <img src="/astro-mark.svg" alt="" width="36" height="32">
+      <div>
+        <b>Agents that improve themselves, in production.</b>
+        <p>Deploy an agent, watch its traces, and let a room of agents fix what goes wrong.</p>
+      </div>
+      <a class="cta" href="https://astropods.com" target="_blank" rel="noopener">Build on Astropods &rarr;</a>
+    </div>
+    <p class="hint how-source">Source: <a href="https://github.com/Simwar/astro-mindcraft-ce" target="_blank" rel="noopener">the bot</a>,
+      <a href="https://github.com/Simwar/survival-factory" target="_blank" rel="noopener">this page</a>,
+      <a href="https://github.com/Simwar/sentinel" target="_blank" rel="noopener">the sentinel</a>.</p>
   </section>
 
   <p class="errors" id="errors" hidden></p>

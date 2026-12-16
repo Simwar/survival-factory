@@ -73,6 +73,11 @@ agent:
       default: "3"
       optional: true
       description: Findings the sentinel files as new GitHub issues per run, at most.
+    - name: SEASON
+      datatype: string
+      default: auto
+      optional: true
+      description: "The page's theme: christmas, none, or auto (Christmas from December 1 to January 6)."
     - name: ALB_SIGNER
       datatype: string
       optional: true

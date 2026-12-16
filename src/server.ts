@@ -63,6 +63,16 @@ function sameSite(req: Request): boolean {
 
 const KINDS = new Set<Kind>(["finding", "pr"]);
 
+// The page's theme. SEASON=christmas or none forces it; auto (the default) is Christmas from December 1 to
+// January 6. Only the page changes, never the bot's world.
+function season(now = new Date()): "christmas" | "none" {
+  const s = (process.env.SEASON || "auto").toLowerCase();
+  if (s === "christmas" || s === "none") return s;
+  const m = now.getUTCMonth();
+  const d = now.getUTCDate();
+  return m === 11 || (m === 0 && d <= 6) ? "christmas" : "none";
+}
+
 async function post(path: string, req: Request, who: Viewer | null): Promise<Response> {
   if (!sameSite(req)) return json({ error: "forbidden" }, 403);
   if (!who) return json({ error: "Sign in to vote" }, 401);
@@ -124,7 +134,7 @@ Bun.serve({
       if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
       switch (url.pathname) {
         case "/api/me":
-          return json({ viewer: who, store: storeKind, repo: REPO });
+          return json({ viewer: who, store: storeKind, repo: REPO, season: season() });
         case "/api/live": {
           const [t, g] = await Promise.all([timerState(), gameState()]);
           return json({ timer: t.value ?? null, game: g.value ?? null, at: t.at, error: t.error });

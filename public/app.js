@@ -1,3 +1,6 @@
+import { initHow, updateHow } from "/how.js";
+import { applySeason, isChristmas } from "/season.js";
+
 const $ = (id) => document.getElementById(id);
 
 // ---- Tabs: #live, #line, #how ----------------------------------------------------------------------------
@@ -64,7 +67,8 @@ async function getJSON(path) {
 let me = null;
 
 getJSON("/api/me")
-  .then(({ viewer }) => {
+  .then(({ viewer, season }) => {
+    applySeason(season);
     me = viewer;
     $("who").innerHTML = viewer
       ? `Signed in as <b>${esc(viewer.name || viewer.email || viewer.id)}</b>${viewer.admin ? '<span class="admin">admin</span>' : ""}`
@@ -96,6 +100,7 @@ async function pollLive() {
   try {
     const { timer, game } = await getJSON("/api/live");
     if (timer) live = { timer, fetchedAt: Date.now() };
+    updateHow({ timer });
     renderGame(game, timer);
   } catch {}
 }
@@ -368,7 +373,8 @@ function renderTrain(t) {
   }
   el.hidden = false;
   const list = t.queued.map((n) => `#${n}`).join(", ");
-  el.innerHTML = `<b>Release train</b>: ${list} ${t.queued.length === 1 ? "ships" : "ship together"} ${esc(t.departs)}.${me?.admin ? ' <button type="button" data-ship-now>Ship now</button>' : ""}`;
+  const name = isChristmas() ? "Santa's sleigh" : "Release train";
+  el.innerHTML = `<b>${name}</b>: ${list} ${t.queued.length === 1 ? "ships" : "ship together"} ${esc(t.departs)}.${me?.admin ? ' <button type="button" data-ship-now>Ship now</button>' : ""}`;
 }
 
 function renderLine(l) {
@@ -380,6 +386,8 @@ function renderLine(l) {
   // The tab says how much is waiting for a vote, so nobody has to scroll to find out.
   const waiting = [...l.findings, ...l.pulls].filter((i) => !i.tally?.decision || i.tally.decision.status === "failed").length;
   $("tab-line-badge").textContent = waiting || "";
+  $("cta-count").textContent = waiting ? `(${waiting} waiting)` : "";
+  updateHow({ line: l });
   $("tab-line-badge").title = waiting ? `${waiting} waiting for a vote` : "";
   $("n-findings").textContent = l.findings.length || "";
   $("n-approved").textContent = l.approved.length || "";
@@ -470,6 +478,7 @@ async function pollSentinel() {
   } catch {
     return;
   }
+  updateHow({ sentinel: s });
   if (!s.enabled) {
     $("sentinel-last").innerHTML = '<p class="muted">Off: the factory has no GitHub token or machine app secret.</p>';
     return;
@@ -503,6 +512,7 @@ async function pollOverview() {
     renderSignals(o.signals);
     renderCost(o.cost);
     renderPeople(o.people);
+    updateHow({ signals: o.signals, results: o.results });
     const errs = Object.entries(o.errors || {});
     $("errors").hidden = !errs.length;
     $("errors").textContent = errs.map(([k, e]) => `${k}: ${e}`).join(" · ");
@@ -512,6 +522,7 @@ async function pollOverview() {
   }
 }
 
+initHow();
 pollLive();
 pollOverview();
 every(pollLive, 2000);
