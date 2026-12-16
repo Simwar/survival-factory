@@ -280,7 +280,7 @@ function votesHtml(item) {
 function card(item, extra = "") {
   return `<li class="card" data-kind="${item.kind}" data-number="${item.number}">
     <a class="title" href="${esc(item.url)}" target="_blank" rel="noopener">${esc(item.title)}</a>
-    <span class="meta">#${item.number} · ${esc(item.author)} · ${ago(item.mergedAt || item.createdAt)}</span>
+    <span class="meta">#${item.number} · ${item.byBot ? "the coding agent" : esc(item.author)} · ${ago(item.mergedAt || item.createdAt)}</span>
     ${item.summary ? `<p class="summary">${esc(item.summary)}</p>` : ""}
     ${extra}
   </li>`;
@@ -295,13 +295,33 @@ function prFlags(pr) {
   return flags.length ? `<div>${flags.join(" ")}</div>` : "";
 }
 
+// Where an approved finding is: the coding agent has it, or its pull request is open, merged or closed.
+function approvedStatus(f) {
+  const d = f.tally?.decision;
+  const pr = (f.linked ?? []).find((p) => p.state === "open" || p.state === "draft") ?? f.linked?.[0];
+  if (pr) {
+    const what = {
+      open: "is open. Vote <b>Ship it</b> on it under Pull requests.",
+      draft: "is a draft: the coding agent is still working on it.",
+      merged: "is merged.",
+      closed: "was closed without merging.",
+    }[pr.state];
+    return `<p class="agent ${pr.state}"><a href="${esc(pr.url)}" target="_blank" rel="noopener">Pull request #${pr.number}</a> ${what}</p>`;
+  }
+  const since = d?.at ? Date.now() - new Date(d.at).getTime() : null;
+  if (since !== null && since > 60 * 60_000) {
+    return `<p class="agent stalled">Approved ${ago(d.at)} and no pull request yet. The coding agent may have stopped; an admin can check its room.</p>`;
+  }
+  return `<p class="agent working"><span class="pulse"></span>The coding agent has this task and opens a pull request when the fix is ready.${d?.at ? ` Approved ${ago(d.at)}.` : ""}</p>`;
+}
+
 function fill(id, items, render, empty) {
   $(id).innerHTML = items.length ? items.map(render).join("") : `<li class="empty">${empty}</li>`;
 }
 
 function renderLine(l) {
   fill("findings", l.findings, (f) => card(f, votesHtml(f)), "No findings yet. The sentinel files them from the bot's traces.");
-  fill("approved", l.approved, (f) => card(f, f.tally.decision ? decidedText(f.tally.decision) : ""), "Nothing approved yet.");
+  fill("approved", l.approved, (f) => card(f, approvedStatus(f)), "Nothing approved yet.");
   fill("pulls", l.pulls, (p) => card(p, prFlags(p) + votesHtml(p)), l.drafts.length ? `${l.drafts.length} draft${l.drafts.length === 1 ? "" : "s"} still being written.` : "No pull requests open.");
   fill("merged", l.merged, (p) => card(p), "Nothing merged yet.");
   $("n-findings").textContent = l.findings.length || "";

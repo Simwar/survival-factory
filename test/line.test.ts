@@ -6,11 +6,12 @@ process.env.BOT_REPO = "owner/bot";
 delete process.env.REDIS_URL;
 
 type Issue = { number: number; title: string; labels: string[]; state: "open" | "closed"; reason?: string };
-type Pull = { number: number; title: string; state: "open" | "closed"; merged: boolean; draft?: boolean; refuseMerge?: string };
+type Pull = { number: number; title: string; state: "open" | "closed"; merged: boolean; draft?: boolean; refuseMerge?: string; body?: string; bot?: boolean };
 const gh = {
   issues: new Map<number, Issue>(),
   pulls: new Map<number, Pull>(),
   comments: [] as { number: number; body: string }[],
+  timeline: new Map<number, number[]>(), // issue -> pull requests that reference it
 };
 
 const realFetch = globalThis.fetch;
@@ -22,13 +23,19 @@ beforeAll(() => {
     const path = url.pathname.replace("/repos/owner/bot", "");
     const ok = (data: unknown, status = 200) => Response.json(data, { status });
     const issueJson = (i: Issue) => ({ number: i.number, title: i.title, body: `About ${i.title}.`, html_url: `https://github.com/owner/bot/issues/${i.number}`, user: { login: "sentinel" }, labels: i.labels.map((name) => ({ name })), created_at: "2026-12-15T10:00:00Z" });
-    const pullJson = (p: Pull) => ({ number: p.number, title: p.title, body: "Fixes #1", html_url: `https://github.com/owner/bot/pull/${p.number}`, user: { login: "ada" }, draft: !!p.draft, created_at: "2026-12-15T11:00:00Z", merged_at: p.merged ? "2026-12-15T12:00:00Z" : null, merge_commit_sha: p.merged ? "abc" : null, head: { sha: "def" }, labels: [] });
+    const pullJson = (p: Pull) => ({ number: p.number, title: p.title, body: p.body ?? "Fixes #1", html_url: `https://github.com/owner/bot/pull/${p.number}`, user: { login: p.bot ? "coding-agent[bot]" : "ada", type: p.bot ? "Bot" : "User" }, draft: !!p.draft, created_at: "2026-12-15T11:00:00Z", merged_at: p.merged ? "2026-12-15T12:00:00Z" : null, merge_commit_sha: p.merged ? "abc" : null, head: { sha: "def" }, labels: [] });
     let m: RegExpMatchArray | null;
 
     if (method === "GET" && path === "/issues") return ok([...gh.issues.values()].filter((i) => i.state === "open" && i.labels.includes("finding")).map(issueJson));
     if (method === "GET" && path === "/pulls") {
       const state = url.searchParams.get("state");
       return ok([...gh.pulls.values()].filter((p) => p.state === state).map(pullJson));
+    }
+    if (method === "GET" && (m = path.match(/^\/issues\/(\d+)\/timeline$/))) {
+      return ok((gh.timeline.get(Number(m[1])) ?? []).map((n) => {
+        const p = gh.pulls.get(n)!;
+        return { event: "cross-referenced", source: { issue: { number: n, title: p.title, html_url: `https://github.com/owner/bot/pull/${n}`, state: p.state, draft: !!p.draft, pull_request: { merged_at: p.merged ? "2026-12-15T12:00:00Z" : null } } } };
+      }));
     }
     if (method === "GET" && (m = path.match(/^\/pulls\/(\d+)$/))) return ok({ ...pullJson(gh.pulls.get(Number(m[1]))!), mergeable_state: "clean" });
     if (method === "POST" && (m = path.match(/^\/issues\/(\d+)\/labels$/))) {
@@ -156,4 +163,30 @@ test("votes only count on open findings and ready pull requests", async () => {
   const draft = nextNumber++;
   gh.pulls.set(draft, { number: draft, title: "Draft", state: "open", merged: false, draft: true });
   await expect(vote(person(0), "pr", draft, "yes")).rejects.toMatchObject({ status: 404 });
+});
+
+test("an approved finding links the pull request that references it", async () => {
+  const { finding } = await setup(1);
+  await vote(person(0), "finding", finding, "yes");
+  const pr = nextNumber++;
+  gh.pulls.set(pr, { number: pr, title: "Dig for stone", state: "open", merged: false, body: `Fixes #${finding}`, bot: true });
+  gh.timeline.set(finding, [pr]);
+  await board(true);
+  const l = await line(person(0));
+  const f = l.approved.find((a) => a.number === finding)!;
+  expect(f.linked).toEqual([{ number: pr, url: `https://github.com/owner/bot/pull/${pr}`, title: "Dig for stone", state: "open" }]);
+  expect(l.pulls.find((p) => p.number === pr)?.byBot).toBe(true);
+});
+
+test("the coding agent's pull request that names no issue goes to the one approved finding waiting", async () => {
+  for (const p of gh.pulls.values()) p.state = "closed"; // earlier tests' pull requests
+  for (const i of gh.issues.values()) if (i.labels.includes("approved")) i.state = "closed";
+  const { finding } = await setup(1);
+  await vote(person(0), "finding", finding, "yes");
+  const pr = nextNumber++;
+  gh.pulls.set(pr, { number: pr, title: "Teach digging", state: "open", merged: false, body: "Adds survival knowledge.", bot: true });
+  await board(true);
+  const l = await line(person(0));
+  expect(l.approved.find((a) => a.number === finding)?.linked?.[0]).toMatchObject({ number: pr, state: "open" });
+  expect(l.pulls.find((p) => p.number === pr)?.fixes).toEqual([finding]);
 });

@@ -200,3 +200,12 @@ button.danger { color: var(--red); }
 
 .session { margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--gold); color: var(--gold); display: flex; align-items: center; gap: 12px; font-size: 13px; }
 .session[hidden] { display: none; }
+
+/* An approved finding's progress */
+.agent { font-size: 12.5px; margin: 2px 0 0; color: var(--muted); }
+.agent a { color: var(--gold); text-decoration: none; font-weight: 600; }
+.agent a:hover { text-decoration: underline; }
+.agent.open, .agent.merged { color: var(--ink); }
+.agent.stalled, .agent.closed { color: var(--red); }
+.agent .pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--sky); margin-right: 6px; animation: pulse 1.6s ease-in-out infinite; vertical-align: 1px; }
+@keyframes pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }

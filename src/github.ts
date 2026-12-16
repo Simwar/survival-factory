@@ -43,7 +43,7 @@ async function gh<T>(method: string, path: string, body?: unknown): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
-interface RawUser { login: string }
+interface RawUser { login: string; type?: string }
 interface RawLabel { name: string }
 interface RawIssue {
   number: number;
@@ -85,6 +85,10 @@ export interface Item {
   mergeable?: string;
   mergedAt?: string;
   mergeSha?: string;
+  /** For an approved finding: the pull requests that reference it, newest first. */
+  linked?: { number: number; url: string; title: string; state: "open" | "draft" | "merged" | "closed" }[];
+  /** For a pull request: opened by an app (the coding agent), not a person. */
+  byBot?: boolean;
 }
 
 function summary(body: string | null): string {
@@ -129,7 +133,26 @@ function fromPull(p: RawPull): Item {
     fixes: fixesOf(p.body),
     mergedAt: p.merged_at ?? undefined,
     mergeSha: p.merge_commit_sha ?? undefined,
+    byBot: p.user?.type === "Bot",
   };
+}
+
+interface TimelineEvent {
+  event: string;
+  source?: { issue?: { number: number; title: string; html_url: string; state: string; pull_request?: { merged_at: string | null }; draft?: boolean } };
+}
+
+/** Pull requests that reference an issue ("Fixes #12", or a mention), from the issue's timeline. */
+async function linkedPulls(issue: number): Promise<NonNullable<Item["linked"]>> {
+  const events = await gh<TimelineEvent[]>("GET", `/repos/${REPO}/issues/${issue}/timeline?per_page=100`);
+  const seen = new Map<number, NonNullable<Item["linked"]>[number]>();
+  for (const e of events) {
+    const src = e.source?.issue;
+    if (e.event !== "cross-referenced" || !src?.pull_request) continue;
+    const state = src.pull_request.merged_at ? "merged" : src.state === "closed" ? "closed" : src.draft ? "draft" : "open";
+    seen.set(src.number, { number: src.number, url: src.html_url, title: src.title, state });
+  }
+  return [...seen.values()].sort((a, b) => b.number - a.number);
 }
 
 export interface Board {
@@ -160,9 +183,20 @@ async function loadBoard(): Promise<Board> {
       return { ...fromPull(p), mergeable: full?.mergeable_state ?? "unknown" };
     }),
   );
+  const approved = findings.filter((f) => f.labels.includes(LABELS.approved.name));
+  await Promise.all(approved.map(async (f) => (f.linked = await linkedPulls(f.number).catch(() => []))));
+  // A pull request that names no issue, opened by the coding agent while exactly one approved finding waits,
+  // is that finding's: the coding agent works one task at a time.
+  const waiting = approved.filter((f) => !f.linked?.length);
+  const unnamed = [...pulls, ...open.filter((p) => p.draft).map(fromPull)].filter((p) => p.byBot && !p.fixes?.length);
+  if (waiting.length === 1 && unnamed.length === 1) {
+    const p = unnamed[0]!;
+    waiting[0]!.linked = [{ number: p.number, url: p.url, title: p.title, state: open.find((o) => o.number === p.number)?.draft ? "draft" : "open" }];
+    p.fixes = [waiting[0]!.number];
+  }
   return {
     findings: findings.filter((f) => !f.labels.includes(LABELS.approved.name)),
-    approved: findings.filter((f) => f.labels.includes(LABELS.approved.name)),
+    approved,
     pulls,
     drafts: open.filter((p) => p.draft).map(fromPull),
     merged: closed
