@@ -197,3 +197,6 @@ button.danger { color: var(--red); }
 .runs li { display: grid; grid-template-columns: 70px 64px minmax(0, 1fr); gap: 6px; padding: 4px 0; border-top: 1px solid var(--edge); font-size: 12px; color: var(--muted); }
 .runs .num { font: 11.5px var(--mono); }
 .admin-actions { flex-wrap: wrap; }
+
+.session { margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--gold); color: var(--gold); display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.session[hidden] { display: none; }

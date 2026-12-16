@@ -17,8 +17,19 @@ const ago = (iso) => {
   return s < 60 ? `${Math.round(s)}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`;
 };
 
+// When the sign-in session lapses, the platform's load balancer answers with a redirect to the login page,
+// which a fetch cannot follow (it surfaces as "Failed to fetch"). Not following redirects makes that visible.
+const EXPIRED = "Your sign-in has expired. Reload the page to sign in again.";
+
+function signedOut() {
+  const bar = $("session");
+  if (bar) bar.hidden = false;
+  return new Error(EXPIRED);
+}
+
 async function getJSON(path) {
-  const res = await fetch(path, { headers: { Accept: "application/json" } });
+  const res = await fetch(path, { headers: { Accept: "application/json" }, redirect: "manual" });
+  if (res.type === "opaqueredirect") throw signedOut();
   if (!res.ok) throw new Error(`${path} answered ${res.status}`);
   return res.json();
 }
@@ -43,7 +54,9 @@ async function postJSON(path, body) {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Factory": "1" },
     body: JSON.stringify(body),
+    redirect: "manual",
   });
+  if (res.type === "opaqueredirect") throw signedOut();
   const out = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(out.error || `${path} answered ${res.status}`);
   return out;

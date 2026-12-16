@@ -42,7 +42,8 @@ async function staticFile(path: string): Promise<Response> {
   if (name.includes("..") || name.startsWith("/")) return new Response("Not found", { status: 404 });
   const file = Bun.file(join(PUBLIC, name));
   if (!(await file.exists())) return new Response("Not found", { status: 404 });
-  return new Response(file, { headers: { "Cache-Control": name.endsWith(".html") ? "no-cache" : "public, max-age=300" } });
+  // Revalidate everything: the page and its script change together on each deploy.
+  return new Response(file, { headers: { "Cache-Control": "no-cache" } });
 }
 
 // Writes come only from the factory's own page: a JSON body, a custom header (which another site cannot
