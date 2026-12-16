@@ -7,7 +7,7 @@ const API = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/
 
 export const LABELS = {
   finding: { name: "finding", color: "c5def5", description: "Filed by the sentinel from the bot's traces; the factory votes on it" },
-  approved: { name: "approved", color: "0e8a16", description: "Voted 'Build it' in the factory: Ada writes the fix" },
+  approved: { name: "approved", color: "0e8a16", description: "Voted 'Build it' in the factory: the coding agent writes the fix" },
   rejected: { name: "rejected", color: "b60205", description: "Rejected in the factory" },
 } as const;
 
@@ -135,7 +135,7 @@ function fromPull(p: RawPull): Item {
 export interface Board {
   /** Open findings not yet approved: "Build it" votes. */
   findings: Item[];
-  /** Open findings approved: Ada is writing the fix. */
+  /** Open findings approved: the coding agent is writing the fix. */
   approved: Item[];
   /** Open pull requests, not drafts: "Ship it" votes. */
   pulls: Item[];

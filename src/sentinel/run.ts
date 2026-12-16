@@ -73,7 +73,7 @@ function issueBody(f: SentinelFinding, window: { start?: string; end: string }):
     traces.length ? `**Traces** (in the bot's Astropods deployment \`${BOT_ID}\`): ${traces.map((t) => `\`${t}\``).join(", ")}${more}` : "",
     f.prompt ? `<details><summary>Fix prompt for a coding agent</summary>\n\n${f.prompt}\n\n</details>` : "",
     "---",
-    `Filed by the sentinel in ${where} from the bot's traces${window.start ? ` between ${window.start} and ${window.end}` : ""}. Vote **Build it** there to send it to Ada.`,
+    `Filed by the sentinel in ${where} from the bot's traces${window.start ? ` between ${window.start} and ${window.end}` : ""}. Vote **Build it** there to send it to the coding agent.`,
     `<!-- sentinel-fingerprint: ${f.fingerprint} -->`,
   ]
     .filter(Boolean)

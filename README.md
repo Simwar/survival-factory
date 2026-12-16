@@ -9,7 +9,7 @@ The factory shows all of it in one place, and lets people vote on what gets fixe
 - **Signals** from the bot's traces: turns, latency, model cost per turn, deaths and times its AI gave up.
 - **Cost**: model and compute spend over 30 days.
 - **The production line**: findings (issues labeled `finding`), approved findings, pull requests and merged builds.
-  "Build it" on a finding labels its issue `approved`, for Ada to write the fix. "Ship it" on a pull request merges it.
+  "Build it" on a finding labels its issue `approved`, for the coding agent (Ada) to write the fix. "Ship it" on a pull request merges it.
 - **Admin buttons**: New episode and Clear results, on the bot's survival timer.
 
 ## The sentinel
@@ -43,7 +43,7 @@ people it needs 2. Open proposals are checked again every 5 minutes, because the
 
 | | Passes | Admin rejects |
 |---|---|---|
-| Finding (issue labeled `finding`) | adds `approved` and a comment: the hand-off to Ada | adds `rejected`, comments, closes as not planned |
+| Finding (issue labeled `finding`) | adds `approved` and a comment: the hand-off to the coding agent | adds `rejected`, comments, closes as not planned |
 | Pull request (open, not a draft) | squash-merges it and comments | comments and closes it |
 
 Admins (`ADMIN_EMAILS`) can pass or reject anything. A pass decides once: the decision is claimed in Redis before GitHub is

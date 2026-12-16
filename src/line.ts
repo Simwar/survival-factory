@@ -1,5 +1,5 @@
 // The production line: findings get "Build it" votes, pull requests get "Ship it" votes. A finding that
-// passes gets the `approved` label (the room's GitHub observer hands it to Ada); a pull request that passes is
+// passes gets the `approved` label (the room's GitHub observer hands it to the coding agent); a pull request that passes is
 // merged. Admins can pass or reject anything.
 import { addLabel, board, closeIssue, closePull, comment, LABELS, mergePull, type Board, type Item } from "./github";
 import type { Viewer } from "./identity";
@@ -130,7 +130,7 @@ function why(d: Decision): string {
 async function act(item: Item, d: Decision): Promise<void> {
   if (item.kind === "finding" && d.outcome === "passed") {
     await addLabel(item.number, LABELS.approved.name);
-    await comment(item.number, `**Build it**: approved in ${factory} ${why(d)}.\n\nThe \`${LABELS.approved.name}\` label hands it to Ada, who writes the fix.`);
+    await comment(item.number, `**Build it**: approved in ${factory} ${why(d)}.\n\nThe \`${LABELS.approved.name}\` label hands it to the coding agent, which writes the fix.`);
   } else if (item.kind === "finding") {
     await addLabel(item.number, LABELS.rejected.name);
     await comment(item.number, `**Not now**: rejected in ${factory} ${why(d)}.`);
