@@ -69,6 +69,7 @@ let me = null;
 getJSON("/api/me")
   .then(({ viewer, season }) => {
     applySeason(season);
+    if (lastResults) renderSign(lastResults); // its words depend on the season
     me = viewer;
     $("who").innerHTML = viewer
       ? `Signed in as <b>${esc(viewer.name || viewer.email || viewer.id)}</b>${viewer.admin ? '<span class="admin">admin</span>' : ""}`
@@ -199,6 +200,33 @@ function renderBot(bot) {
 // The worlds the bot has played. Results are kept per seed: builds compare only on the same world.
 const WORLDS = { "31415926": "flower forest", "2405702833391291295": "snowy taiga" };
 const worldName = (seed) => WORLDS[seed] ?? `seed ${seed}`;
+
+// The board: how often the bot lasted the full episode (two Minecraft days) in the world it plays now.
+const SNOWY = "2405702833391291295";
+let lastResults = null;
+
+function renderSign(results) {
+  lastResults = results;
+  const w = results?.worlds?.[results.currentSeed];
+  const el = $("sign");
+  if (!w) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  const santa = isChristmas() && w.seed === SNOWY;
+  $("sign-head").textContent = isChristmas() ? "North Pole Workshop" : "Survival board";
+  $("sign-title").textContent = santa ? "Santa has survived Christmas" : "The bot has lasted two full days";
+  const num = $("sign-num");
+  if (num.textContent !== String(w.survived)) {
+    num.textContent = String(w.survived);
+    num.classList.remove("flip");
+    void num.offsetWidth; // restart the flip
+    num.classList.add("flip");
+  }
+  $("sign-unit").textContent = w.survived === 1 ? "time" : "times";
+  $("sign-foot").textContent = `in ${w.attempts} ${w.attempts === 1 ? "try" : "tries"} in the ${worldName(w.seed)} · best run ${clockText(w.bestTicks)}`;
+}
 
 function renderBuilds(results) {
   if (!results) return; // keep what is shown until the timer answers
@@ -516,6 +544,7 @@ async function pollOverview() {
     const o = await getJSON("/api/overview");
     renderBot(o.bot);
     renderBuilds(o.results);
+    renderSign(o.results);
     renderEpisodes(o.results);
     renderSignals(o.signals);
     renderCost(o.cost);

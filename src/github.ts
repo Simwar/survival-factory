@@ -244,11 +244,24 @@ export async function createIssue(title: string, body: string, labels: string[])
 }
 
 /** Every issue the token's user opened, open or closed, newest first: up to 300, whatever their labels. */
-export async function issuesByMe(): Promise<{ number: number; state: string; body: string }[]> {
-  const out: { number: number; state: string; body: string }[] = [];
+export interface MyIssue {
+  number: number;
+  state: string;
+  /** For a closed issue: completed or not_planned. */
+  stateReason: string | null;
+  labels: string[];
+  body: string;
+}
+
+export async function issuesByMe(): Promise<MyIssue[]> {
+  const out: MyIssue[] = [];
   for (let page = 1; page <= 3; page++) {
-    const batch = await gh<(RawIssue & { state: string })[]>("GET", `/repos/${REPO}/issues?creator=${encodeURIComponent(await login())}&state=all&per_page=100&page=${page}`);
-    out.push(...batch.filter((i) => !i.pull_request).map((i) => ({ number: i.number, state: i.state, body: i.body ?? "" })));
+    const batch = await gh<(RawIssue & { state: string; state_reason?: string | null })[]>("GET", `/repos/${REPO}/issues?creator=${encodeURIComponent(await login())}&state=all&per_page=100&page=${page}`);
+    out.push(
+      ...batch
+        .filter((i) => !i.pull_request)
+        .map((i) => ({ number: i.number, state: i.state, stateReason: i.state_reason ?? null, labels: labelNames(i.labels), body: i.body ?? "" })),
+    );
     if (batch.length < 100) break;
   }
   return out;

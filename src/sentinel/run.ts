@@ -57,8 +57,16 @@ const MARKER = /<!-- sentinel-fingerprint: (.+?) -->/;
  * GitHub, so a finding is filed once even if Redis loses it or a run stopped before saving it.
  */
 async function filedFingerprints(): Promise<Record<string, number>> {
-  const filed = (await db.getJSON<Record<string, number>>(FILED)) ?? {};
-  for (const issue of await issuesByMe()) {
+  const issues = await issuesByMe();
+  // Closed as not planned without the rejected label: a cleanup, not a decision. It can be filed again if it
+  // keeps happening. A finding rejected by a vote, or fixed, is never filed again.
+  const cleaned = new Set(
+    issues.filter((i) => i.state === "closed" && i.stateReason === "not_planned" && !i.labels.includes(LABELS.rejected.name)).map((i) => i.number),
+  );
+  const saved = (await db.getJSON<Record<string, number>>(FILED)) ?? {};
+  const filed = Object.fromEntries(Object.entries(saved).filter(([, n]) => !cleaned.has(n)));
+  for (const issue of issues) {
+    if (cleaned.has(issue.number)) continue;
     const m = issue.body.match(MARKER);
     if (m?.[1]) filed[m[1]] ??= issue.number;
   }

@@ -25,7 +25,7 @@ const fakeCheck = {
   },
 };
 
-const issues: { number: number; title: string; body: string; labels: string[] }[] = [];
+const issues: { number: number; title: string; body: string; labels: string[]; state?: string; stateReason?: string }[] = [];
 let dropLabels = false; // GitHub drops labels on create when the token cannot label
 let refuseLabels = false; // and the labels endpoint answers 403
 const comments: { number: number; body: string }[] = [];
@@ -44,7 +44,14 @@ beforeAll(() => {
       return Response.json({ number: issue.number, html_url: `https://github.com/owner/bot/issues/${issue.number}`, labels: issue.labels.map((name: string) => ({ name })) }, { status: 201 });
     }
     if (method === "GET" && url.pathname === "/user") return Response.json({ login: "factory-bot" });
-    if (method === "GET" && path === "/issues") return Response.json(issues.map((i) => ({ ...i, state: "open", labels: i.labels.map((name) => ({ name })), html_url: "", user: null, created_at: "" })));
+    if (method === "GET" && path === "/issues") {
+      const wanted = url.searchParams.get("state") ?? "open";
+      return Response.json(
+        issues
+          .filter((i) => wanted === "all" || (i.state ?? "open") === wanted)
+          .map((i) => ({ ...i, state: i.state ?? "open", state_reason: i.stateReason ?? null, labels: i.labels.map((name) => ({ name })), html_url: "", user: null, created_at: "" })),
+      );
+    }
     if (method === "GET" && path === "/pulls") return Response.json([]);
     const l = path.match(/^\/issues\/(\d+)\/labels$/);
     if (method === "POST" && l && refuseLabels) return Response.json({ message: "Resource not accessible by personal access token" }, { status: 403 });
@@ -169,4 +176,15 @@ test("no new findings while the limit already waits for a vote; the run says why
   expect(run.filed).toEqual([]);
   expect(issues.length).toBe(3);
   expect(run.notes[0]).toContain("3 findings are waiting for a vote and the limit is 3, so none of the 1 new ones were filed");
+});
+
+test("a finding closed in a cleanup is filed again if it keeps happening; a rejected one is not", async () => {
+  nextFindings = [finding(40), finding(41)];
+  await runSentinel("schedule");
+  expect(issues.length).toBe(2);
+  Object.assign(issues[0]!, { state: "closed", stateReason: "not_planned" }); // cleaned up
+  Object.assign(issues[1]!, { state: "closed", stateReason: "not_planned", labels: ["finding", "rejected"] }); // rejected by a vote
+  const run = await runSentinel("schedule");
+  expect(run.filed.map((f) => f.title)).toEqual(["Issue 40"]);
+  expect(issues.length).toBe(3);
 });

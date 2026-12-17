@@ -386,3 +386,26 @@ a { color: var(--indigo); }
 .astro-strip .cta { background: #fff; color: oklch(25% 0.05 274); font-weight: 700; padding: 8px 14px; border-radius: 8px; text-decoration: none; font-size: 13px; transition: transform 0.15s; }
 .astro-strip .cta:hover { transform: translateY(-1px); }
 .cta-strip { margin-top: 10px; }
+
+/* ---- The survival board: a "days since an incident" sign ---------------------------------------------- */
+.sign {
+  position: relative; background: #0c6b3a; color: #fff; border-radius: 12px; padding: 14px 18px 12px; text-align: center;
+  box-shadow: inset 0 0 0 4px #0c6b3a, inset 0 0 0 7px #fff, 0 10px 30px -18px #000;
+}
+.sign .bolt { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #f4f4f4, #8a8f94); }
+.sign .tl { top: 12px; left: 12px; } .sign .tr { top: 12px; right: 12px; }
+.sign .bl { bottom: 12px; left: 12px; } .sign .br { bottom: 12px; right: 12px; }
+.sign-head { display: inline-block; background: #fff; color: #0c6b3a; font: 800 11px var(--sans); letter-spacing: 0.18em; text-transform: uppercase; padding: 3px 12px; border-radius: 4px; margin: 2px 0 8px; }
+.sign-title { font: 800 15px/1.2 var(--sans); text-transform: uppercase; letter-spacing: 0.04em; }
+.sign-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0 6px; }
+.sign-num {
+  min-width: 78px; padding: 2px 14px; background: #fff; color: #111; border-radius: 6px; font: 800 52px/1.05 var(--mono);
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.15), inset 0 2px 0 rgba(255, 255, 255, 0.6); font-variant-numeric: tabular-nums;
+}
+.sign-num.flip { animation: flipnum 0.7s ease; }
+@keyframes flipnum { 0% { transform: rotateX(90deg); } 60% { transform: rotateX(-12deg); } 100% { transform: rotateX(0); } }
+.sign-unit { font: 800 20px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; }
+.sign-foot { font-size: 11.5px; opacity: 0.85; }
+.xmas .sign-head { background: #c0392b; color: #fff; }
+.xmas .sign::before { content: ""; position: absolute; left: 10px; right: 10px; top: -5px; height: 10px; border-radius: 10px 10px 6px 6px; background: #fff; box-shadow: 0 2px 0 rgba(0,0,0,0.12); }
+@media (prefers-reduced-motion: reduce) { .sign-num.flip { animation: none; } }

@@ -112,9 +112,40 @@ export interface EpisodeResult {
   endedAt: string;
 }
 
+/** One world's record: how often the bot lasted the full episode, out of the episodes it finished. */
+export interface WorldTally {
+  seed: string;
+  /** Episodes that ended in a death or at the cap (stalled and aborted ones don't count). */
+  attempts: number;
+  /** Episodes it survived to the cap. */
+  survived: number;
+  bestTicks: number;
+  lastSurvived?: { episode: number; build: string; endedAt: string };
+}
+
+export function tallyWorlds(results: EpisodeResult[]): Record<string, WorldTally> {
+  const worlds: Record<string, WorldTally> = {};
+  for (const r of results) {
+    if (r.outcome !== "died" && r.outcome !== "survived") continue;
+    const seed = r.seed ?? "unknown";
+    const w = (worlds[seed] ??= { seed, attempts: 0, survived: 0, bestTicks: 0 });
+    w.attempts++;
+    w.bestTicks = Math.max(w.bestTicks, r.survivedTicks);
+    if (r.outcome === "survived") {
+      w.survived++;
+      w.lastSurvived = { episode: r.episode, build: r.build, endedAt: r.endedAt };
+    }
+  }
+  return worlds;
+}
+
 export interface Results {
   builds: BuildStats[];
   recent: EpisodeResult[];
+  /** Every finished episode, tallied per world (seed). */
+  worlds?: Record<string, WorldTally>;
+  /** The world of the latest episode. */
+  currentSeed?: string;
   /** Set when the timer did not answer and these are the last results saved. */
   savedAt?: string;
 }
@@ -127,7 +158,7 @@ export const timerResults = () =>
   memo<Results>("timer:results", 15_000, async () => {
     try {
       const r = await timerGet<{ builds: BuildStats[]; results: EpisodeResult[] }>("/survival/results");
-      const results = { builds: r.builds, recent: r.results.slice(-20).reverse() };
+      const results = { builds: r.builds, recent: r.results.slice(-20).reverse(), worlds: tallyWorlds(r.results), currentSeed: r.results.at(-1)?.seed };
       await db.setJSON(SAVED_RESULTS, { ...results, savedAt: new Date().toISOString() }).catch(() => {});
       return results;
     } catch (err) {
