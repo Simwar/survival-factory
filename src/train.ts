@@ -4,6 +4,7 @@
 // deployment can't be redeployed. Admins can ship at once.
 import { botInfo, timerResults, timerState } from "./bot";
 import { board, comment, gh, GitHubError, REPO } from "./github";
+import { record } from "./audit";
 import { db, type Decision } from "./store";
 
 const QUEUE = "train:queue"; // pull request numbers, in the order they passed
@@ -172,6 +173,12 @@ async function leave(trigger: Departure["trigger"], afterEpisode?: number): Prom
   await dequeue([...run.shipped, ...run.conflicts]);
   await db.setJSON(LAST, run);
   await board(true);
+  record({
+    name: run.shipped.length ? `Release: shipped ${run.shipped.map((n) => `#${n}`).join(", ")}` : "Release: nothing shipped",
+    session: "release",
+    attributes: { "factory.trigger": trigger, "factory.sha": run.sha },
+    output: run,
+  });
   console.log(`[train] shipped ${run.shipped.map((n) => `#${n}`).join(", ") || "nothing"}${run.conflicts.length ? `; conflicts: ${run.conflicts.map((n) => `#${n}`).join(", ")}` : ""} (${trigger}${run.sha ? `, ${run.sha.slice(0, 7)}` : ""})`);
   return run;
 }

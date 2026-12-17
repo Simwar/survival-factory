@@ -7,6 +7,7 @@ import { viewer, type Viewer } from "./identity";
 import { line, LineError, overrule, sweep, vote, type Kind } from "./line";
 import { runSentinel, scheduleSentinel, sentinelRunning, sentinelStatus } from "./sentinel/run";
 import { depart, startTrain } from "./train";
+import { record } from "./audit";
 import { ACTIVE_DAYS, activePeople, storeKind, threshold, touch } from "./store";
 
 const PORT = Number(process.env.PORT || 80);
@@ -63,6 +64,15 @@ function sameSite(req: Request): boolean {
 
 const KINDS = new Set<Kind>(["finding", "pr"]);
 
+/** The title of a finding or pull request, from the cached board, for readable traces. */
+async function titleOf(kind: Kind, number: number): Promise<string | undefined> {
+  const b = (await board()).value;
+  const all = [...(b?.findings ?? []), ...(b?.approved ?? []), ...(b?.pulls ?? []), ...(b?.drafts ?? []), ...(b?.merged ?? [])];
+  return all.find((i) => i.kind === kind && i.number === number)?.title;
+}
+
+const VERB = { finding: "Build it", pr: "Ship it" } as const;
+
 // The page's theme. SEASON=christmas or none forces it; auto (the default) is Christmas from December 1 to
 // January 6. Only the page changes, never the bot's world.
 function season(now = new Date()): "christmas" | "none" {
@@ -86,12 +96,33 @@ async function post(path: string, req: Request, who: Viewer | null): Promise<Res
       if (!target) return json({ error: "kind and number are required" }, 400);
       const choice = body.vote === "yes" || body.vote === "no" ? body.vote : body.vote === null ? null : undefined;
       if (choice === undefined) return json({ error: "vote is yes, no or null" }, 400);
-      return json({ tally: await vote(who, kind, number, choice) });
+      const title = await titleOf(kind, number);
+      const name = choice ? `${VERB[kind]}: ${choice} on #${number}` : `Took back a vote on #${number}`;
+      const attributes = { "factory.kind": kind, "factory.number": number, "factory.vote": choice ?? "none" };
+      try {
+        const tally = await vote(who, kind, number, choice);
+        record({ name, who, session: `${kind}:${number}`, attributes: { ...attributes, "factory.decision": tally.decision?.outcome }, input: { kind, number, title, vote: choice }, output: tally });
+        return json({ tally });
+      } catch (err) {
+        record({ name, who, session: `${kind}:${number}`, attributes, input: { kind, number, title, vote: choice }, error: err });
+        throw err;
+      }
     }
     case "/api/overrule": {
       if (!target) return json({ error: "kind and number are required" }, 400);
       if (body.outcome !== "passed" && body.outcome !== "rejected") return json({ error: "outcome is passed or rejected" }, 400);
-      return json({ decision: await overrule(who, kind, number, body.outcome) });
+      const outcome = body.outcome;
+      const title = await titleOf(kind, number);
+      const name = `Admin ${outcome === "passed" ? "passed" : "rejected"} #${number}`;
+      const attributes = { "factory.kind": kind, "factory.number": number, "factory.outcome": outcome };
+      try {
+        const decision = await overrule(who, kind, number, outcome);
+        record({ name, who, session: `${kind}:${number}`, attributes, input: { kind, number, title, outcome }, output: decision });
+        return json({ decision });
+      } catch (err) {
+        record({ name, who, session: `${kind}:${number}`, attributes, input: { kind, number, title, outcome }, error: err });
+        throw err;
+      }
     }
     case "/api/admin/new-episode":
     case "/api/admin/clear-results": {
@@ -99,12 +130,14 @@ async function post(path: string, req: Request, who: Viewer | null): Promise<Res
       if (path === "/api/admin/new-episode") await newEpisode();
       else await clearResults();
       console.log(`[factory] ${path.split("/").pop()} by an admin`);
+      record({ name: path === "/api/admin/new-episode" ? "Admin: new episode" : "Admin: cleared the results", who, session: "admin" });
       return json({ ok: true });
     }
     case "/api/admin/ship-now": {
       if (!who.admin) return json({ error: "Only admins can do that" }, 403);
       const run = await depart("admin");
       console.log("[factory] ship-now by an admin");
+      record({ name: "Admin: ship now", who, session: "release", output: run });
       return json({ ok: true, departure: run });
     }
     case "/api/admin/run-sentinel": {
@@ -112,6 +145,7 @@ async function post(path: string, req: Request, who: Viewer | null): Promise<Res
       if (sentinelRunning()) return json({ ok: true, already: true });
       void runSentinel("admin"); // takes minutes: the page polls /api/sentinel
       console.log("[factory] run-sentinel by an admin");
+      record({ name: "Admin: run the sentinel", who, session: "admin" });
       return json({ ok: true });
     }
     default:

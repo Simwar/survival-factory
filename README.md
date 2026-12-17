@@ -59,7 +59,12 @@ agent's GitHub App (`TRUSTED_PR_AUTHORS`) and from the repository's maintainers 
 left out, with a count. A vote approves one commit: if new commits arrive before the train leaves, the pull request comes
 off the train and its votes reset. Findings need no such check: only collaborators can label issues.
 
-Admins (`ADMIN_EMAILS`) can pass or reject anything. A pass decides once: the decision is claimed in Redis before GitHub is
+Admins (`ADMIN_EMAILS`) can pass or reject anything.
+
+**Every action is traced.** Each vote (and each refused vote), overrule, admin action and release is a trace in the
+factory's Astropods observability (`src/audit.ts`). The trace carries the person's platform user ID
+(`langfuse.user.id`), which Astropods shows as their name, never their email. Each proposal is one session
+(`finding:12`, `pr:22`), so its voting history reads together; releases are the session `release`. A pass decides once: the decision is claimed in Redis before GitHub is
 called, so two votes arriving together cannot merge twice. If GitHub refuses (a conflict, say), the card shows why and an
 admin can retry. Comments give the counts, never who voted.
 
