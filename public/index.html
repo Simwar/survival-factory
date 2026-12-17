@@ -113,16 +113,13 @@
         <div class="sign-foot" id="sign-foot"></div>
       </div>
 
-      <div class="panel">
-        <div class="panel-head"><h2>Signals</h2><span class="hint" id="sig-at"></span></div>
-        <div class="stats" id="signals"></div>
-        <ol class="turns" id="turns"></ol>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head"><h2>Cost</h2><span class="hint">last 30 days</span></div>
-        <div class="stats" id="cost"></div>
-        <svg class="spark" id="cost-spark" viewBox="0 0 300 48" preserveAspectRatio="none" aria-label="Model spend per day"></svg>
+      <div class="panel thinking">
+        <div class="panel-head"><h2 data-xmas="Santa's brain">The bot's brain</h2><span class="hint" id="think-model"></span></div>
+        <div class="stats" id="thinking"></div>
+        <svg class="spark" id="cost-spark" viewBox="0 0 300 48" preserveAspectRatio="none" aria-label="Model spend per day, last 30 days"></svg>
+        <p class="hint" id="think-30d"></p>
+        <p class="think-warn" id="think-warn" hidden></p>
+        <p class="hint think-explain">The model looks at the game, decides its next moves, and acts. One thinking session lasts until it stops to wait, and each one is traced in Astropods.</p>
       </div>
 
       <div class="panel">

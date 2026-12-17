@@ -279,21 +279,27 @@ function renderEpisodes(results) {
 
 const stat = (value, label, bad = false) => `<div class="stat${bad ? " bad" : ""}"><b>${value}</b><span>${label}</span></div>`;
 
-function renderSignals(s) {
-  if (!s) return;
-  const h = s.lastHour;
-  $("signals").innerHTML = [
-    stat(h.turns, "turns, last hour"),
-    stat(s.turns24h, "turns, 24h"),
-    stat(ms(h.p50LatencyMs), "median turn"),
-    stat(usd(h.costPerTurnUsd), "model cost / turn"),
-    stat(h.byKind.death, "deaths, last hour", h.byKind.death > 0),
-    stat(h.byKind["goal stopped"], "AI gave up, last hour", h.byKind["goal stopped"] > 0),
+// Model ids as people say them: claude-sonnet-5-5 is Claude Sonnet 5.5.
+const prettyModel = (id) =>
+  String(id ?? "")
+    .split("-")
+    .reduce((out, part) => (/^\d+$/.test(part) && /\d$/.test(out) ? `${out}.${part}` : `${out} ${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`), "")
+    .trim();
+
+// What the bot's thinking costs, in plain words. The traces behind it stay in Astropods.
+function renderThinking(s, c, results) {
+  const model = results?.recent?.[0]?.model;
+  $("think-model").textContent = model ? prettyModel(model) : "";
+  $("thinking").innerHTML = [
+    stat(usd(c?.todayModelUsd), "spent thinking today"),
+    stat(usd(s?.lastHour?.modelCostUsd), "in the last hour"),
+    stat(s?.lastHour?.turns ?? "–", "thinking sessions, last hour"),
   ].join("");
-  $("sig-at").textContent = s.at ? `updated ${ago(s.at)}` : "";
-  $("turns").innerHTML = s.recent
-    .map((t) => `<li><span class="kind ${t.kind.replace(" ", "-")}">${esc(t.kind)}</span><span class="num">${ago(t.at)}</span><span class="num">${ms(t.latencyMs)} · ${usd(t.costUsd)}</span></li>`)
-    .join("");
+  if (c) spark($("cost-spark"), c.dailyModelUsd);
+  $("think-30d").textContent = c ? `${usd(c.modelUsd)} over the last 30 days` : "";
+  const gaveUp = s?.lastHour?.byKind?.["goal stopped"] ?? 0;
+  $("think-warn").hidden = !gaveUp;
+  $("think-warn").textContent = gaveUp ? `Its AI gave up its goal ${gaveUp === 1 ? "once" : `${gaveUp} times`} in the last hour: after that only its reflexes act.` : "";
 }
 
 function spark(svg, values) {
@@ -302,16 +308,6 @@ function spark(svg, values) {
   const pts = values.map((v, i) => [i * step, h - 2 - (v / max) * (h - 4)]);
   const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
   svg.innerHTML = `<path class="area" d="${line}L${w},${h}L0,${h}Z"/><path class="line" d="${line}"/>`;
-}
-
-function renderCost(c) {
-  if (!c) return;
-  $("cost").innerHTML = [
-    stat(usd(c.modelUsd), "model"),
-    stat(usd(c.computeUsd), "compute"),
-    stat(usd(c.todayModelUsd), "model, today"),
-  ].join("");
-  spark($("cost-spark"), c.dailyModelUsd);
 }
 
 function renderPeople(p) {
@@ -547,8 +543,7 @@ async function pollOverview() {
     renderBuilds(o.results);
     renderSign(o.results);
     renderEpisodes(o.results);
-    renderSignals(o.signals);
-    renderCost(o.cost);
+    renderThinking(o.signals, o.cost, o.results);
     renderPeople(o.people);
     updateHow({ signals: o.signals, results: o.results });
     const errs = Object.entries(o.errors || {});
