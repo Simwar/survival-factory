@@ -7,6 +7,7 @@ process.env.BOT_DEPLOYMENT_ID = "dep-1";
 process.env.ASTRO_CLIENT_ID = "client";
 process.env.ASTRO_CLIENT_SECRET = "secret";
 process.env.SENTINEL_MAX_NEW_ISSUES = "2";
+process.env.SENTINEL_MAX_OPEN_FINDINGS = "3";
 process.env.FACTORY_URL = "https://factory.example";
 delete process.env.REDIS_URL;
 delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
@@ -155,4 +156,17 @@ test("runs are recorded, newest first, and a second call during a run joins it",
   const status = await sentinelStatus();
   expect(status.enabled).toBe(true);
   expect(status.runs[0]).toMatchObject({ status: "done", summary: "Found some issues." });
+});
+
+test("no new findings while the limit already waits for a vote; the run says why", async () => {
+  nextFindings = [finding(20), finding(21)];
+  await runSentinel("schedule"); // files 2 (two per run)
+  nextFindings = [finding(22)];
+  await runSentinel("schedule"); // 2 waiting, limit 3: files 1
+  expect(issues.length).toBe(3);
+  nextFindings = [finding(23)];
+  const run = await runSentinel("schedule"); // 3 waiting: none
+  expect(run.filed).toEqual([]);
+  expect(issues.length).toBe(3);
+  expect(run.notes[0]).toContain("3 findings are waiting for a vote and the limit is 3, so none of the 1 new ones were filed");
 });

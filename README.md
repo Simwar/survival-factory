@@ -20,7 +20,8 @@ last run. The check flags failing traces, groups them into issues, tracks each i
 Redis), and proposes a fix with a prompt for a coding agent. A run with no new traces calls no model.
 
 Each new issue becomes a GitHub issue labeled `finding`, with the evidence, the trace IDs, the fix prompt and a fingerprint
-marker, so it is filed once even if Redis is lost. At most `SENTINEL_MAX_NEW_ISSUES` are filed per run. When the ledger
+marker, so it is filed once even if Redis is lost. At most `SENTINEL_MAX_NEW_ISSUES` are filed per run, and none while
+`SENTINEL_MAX_OPEN_FINDINGS` (10) already wait for a vote: what keeps happening is filed once votes make room. When the ledger
 resolves an issue, the sentinel says so once on its GitHub issue. Admins can run it now from the page.
 
 The model is `SENTINEL_MODEL` (Claude Opus 5.5 by default), called with `ANTHROPIC_API_KEY` through the official SDK, or

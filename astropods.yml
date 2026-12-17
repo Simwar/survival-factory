@@ -68,6 +68,11 @@ agent:
       default: "6"
       optional: true
       description: Hours of traces the sentinel's first run reads. Later runs read only the traces since the last run.
+    - name: SENTINEL_MAX_OPEN_FINDINGS
+      datatype: number
+      default: "10"
+      optional: true
+      description: The sentinel files no new findings while this many are waiting for a vote.
     - name: SENTINEL_MAX_NEW_ISSUES
       datatype: number
       default: "3"

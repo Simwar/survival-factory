@@ -14,6 +14,9 @@ import { tracerFromEnv } from "./vendor/shared/telemetry.ts";
 export const INTERVAL_MIN = Number(process.env.SENTINEL_INTERVAL_MIN || 15);
 const LOOKBACK_HOURS = Number(process.env.SENTINEL_LOOKBACK_HOURS || 6);
 const MAX_NEW_ISSUES = Number(process.env.SENTINEL_MAX_NEW_ISSUES || 3);
+// No new findings while this many wait for a vote: voters see a short list, and what keeps happening is filed
+// once votes make room.
+const MAX_OPEN_FINDINGS = Number(process.env.SENTINEL_MAX_OPEN_FINDINGS || 10);
 const FACTORY_URL = process.env.FACTORY_URL?.replace(/\/+$/, "");
 
 const STATE = "sentinel:state";
@@ -118,6 +121,12 @@ async function run(trigger: SentinelRun["trigger"], check: Check<ImprovementStat
     Object.assign(record, { status: outcome.status, summary: outcome.summary, traces: outcome.traces, findings: outcome.findings.length, notes: outcome.notes, usage: outcome.usage });
 
     const filed = await filedFingerprints();
+    const waiting = (await board(true)).value?.findings.length ?? 0;
+    const room = Math.max(0, Math.min(MAX_NEW_ISSUES, MAX_OPEN_FINDINGS - waiting));
+    const fresh = outcome.findings.filter((f) => f.fingerprint && f.severity !== "info" && !filed[f.fingerprint]).length;
+    if (fresh > room) {
+      record.notes.unshift(`${waiting} findings are waiting for a vote and the limit is ${MAX_OPEN_FINDINGS}, so ${room ? `only ${room} of ${fresh}` : `none of the ${fresh}`} new ones ${room === 1 ? "was" : "were"} filed. The rest are filed if they keep happening once votes make room.`);
+    }
     const window = { start: state?.lastPulledAt, end };
     for (const f of outcome.findings) {
       if (!f.fingerprint) continue;
@@ -130,7 +139,7 @@ async function run(trigger: SentinelRun["trigger"], check: Check<ImprovementStat
         }
         continue;
       }
-      if (existing || record.filed.length >= MAX_NEW_ISSUES) continue;
+      if (existing || record.filed.length >= room) continue;
       const issue = await createIssue(f.title, issueBody(f, window), [LABELS.finding.name]);
       filed[f.fingerprint] = issue.number;
       await db.setJSON(FILED, filed);
