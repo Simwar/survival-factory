@@ -33,6 +33,10 @@
     Your sign-in has expired, so votes and live updates stopped. <button type="button" onclick="location.assign('/')">Sign in again</button>
   </div>
 
+  <div class="live-top" data-tab="live">
+    <a class="eyebrow" href="https://astropods.com" target="_blank" rel="noopener"><img src="/astro-mark.svg" alt="" width="18" height="16"> Built on Astropods</a>
+  </div>
+
   <div class="cta-strip" data-tab="live">
     <div class="cta-text">
       <b id="cta-title" data-xmas="Help Santa survive Christmas.">Help the bot survive.</b>
@@ -42,6 +46,15 @@
       <a class="btn primary" href="#line">Vote on fixes <span class="cta-count" id="cta-count"></span> &rarr;</a>
       <a class="btn ghost" href="#how">How it works</a>
     </div>
+  </div>
+
+  <div class="astro-strip" data-tab="live">
+    <img src="/astro-mark.svg" alt="" width="30" height="27">
+    <div>
+      <b>Agents that improve themselves, in production.</b>
+      <p>Deploy an agent, watch its traces, and let a room of agents fix what goes wrong.</p>
+    </div>
+    <a class="cta" href="https://astropods.com" target="_blank" rel="noopener">Build on Astropods &rarr;</a>
   </div>
 
   <main class="floor" data-tab="live">
@@ -164,7 +177,6 @@
 
   <section class="how" data-tab="how" hidden>
     <div class="how-hero reveal">
-      <a class="eyebrow" href="https://astropods.com" target="_blank" rel="noopener"><img src="/astro-mark.svg" alt="" width="18" height="16"> Built on Astropods</a>
       <h2>An AI bot that gets better at surviving, <span class="grad">one merged fix at a time</span></h2>
       <p>A Claude bot plays Minecraft survival on the same world every time, and a timer measures how long it lasts. A sentinel
         reads what it did and files what keeps going wrong. You vote on what gets fixed and what ships. A coding agent writes
@@ -203,14 +215,6 @@
     <h3 class="how-sub reveal">The Astropods features doing the work</h3>
     <div class="features" id="features"></div>
 
-    <div class="how-cta reveal">
-      <img src="/astro-mark.svg" alt="" width="36" height="32">
-      <div>
-        <b>Agents that improve themselves, in production.</b>
-        <p>Deploy an agent, watch its traces, and let a room of agents fix what goes wrong.</p>
-      </div>
-      <a class="cta" href="https://astropods.com" target="_blank" rel="noopener">Build on Astropods &rarr;</a>
-    </div>
     <p class="hint how-source">Source: <a href="https://github.com/Simwar/astro-mindcraft-ce" target="_blank" rel="noopener">the bot</a>,
       <a href="https://github.com/Simwar/survival-factory" target="_blank" rel="noopener">this page</a>,
       <a href="https://github.com/Simwar/sentinel" target="_blank" rel="noopener">the sentinel</a>.</p>
