@@ -57,6 +57,7 @@ export async function line(viewer: Viewer | null) {
     pulls: await withTally(v?.pulls),
     drafts: v?.drafts ?? [],
     outside: v?.outside ?? 0,
+    superseded: v?.superseded ?? [],
     merged: v?.merged ?? [],
     people: { active: q.active, activeDays: ACTIVE_DAYS, threshold: q.needed },
     train: await trainStatus().catch(() => null),

@@ -75,7 +75,7 @@ beforeAll(() => {
       const p = gh.pulls.get(Number(m[1]))!;
       return ok({ number: p.number, title: p.title, state: p.state, merged: p.merged, body: p.body, head: { sha: `head-${p.number}` }, mergeable_state: "clean", html_url: "", user: null, draft: false, created_at: "", labels: [] });
     }
-    if (method === "GET" && path === "/pulls") return ok([...gh.pulls.values()].filter((p) => p.state === url.searchParams.get("state")).map((p) => ({ number: p.number, title: p.title, body: p.body, html_url: "", user: null, draft: false, created_at: "", merged_at: p.merged ? "2026-12-16T10:00:00Z" : null, merge_commit_sha: null, head: { sha: `head-${p.number}` }, labels: [] })));
+    if (method === "GET" && path === "/pulls") return ok([...gh.pulls.values()].filter((p) => p.state === url.searchParams.get("state")).map((p) => ({ number: p.number, title: p.title, body: p.body, html_url: "", user: null, draft: false, created_at: "", merged_at: p.merged ? "2026-12-16T10:00:00Z" : null, merge_commit_sha: null, head: { sha: `head-${p.number}` }, labels: [], author_association: "COLLABORATOR" })));
     if (method === "GET" && path === "/issues") return ok([]);
     if (method === "GET" && (m = path.match(/^\/issues\/(\d+)$/))) return ok(gh.issues.get(Number(m[1])) ?? { state: "closed" });
     if (method === "PATCH" && (m = path.match(/^\/issues\/(\d+)$/))) {
@@ -206,4 +206,17 @@ test("a pull request with new commits since its vote leaves the train, and its v
   expect(await store.db.decision(`pr:${a}`)).toBeNull();
   expect(await store.db.votes(`pr:${a}`)).toEqual({});
   expect(gh.comments.find((c) => c.number === a)!.body).toContain("new commits arrived after the vote passed");
+});
+
+test("a queued pull request superseded by a newer one for the same finding leaves the train", async () => {
+  const older = await passedPull({ body: "Fixes #7777" });
+  const newer = nextNumber++;
+  gh.pulls.set(newer, { number: newer, title: "Better fix", state: "open", merged: false, body: "Fixes #7777" });
+  world.timer = "ended";
+  fresh();
+  expect(await trainTick()).toBeNull();
+  expect(await queued()).toEqual([]);
+  expect((await store.db.decision(`pr:${older}`))?.error).toBe(`Superseded by #${newer}, which fixes the same finding.`);
+  expect(gh.comments.find((c) => c.number === older)!.body).toContain(`#${newer} fixes the same finding`);
+  expect(gh.mainUpdates).toBe(0);
 });

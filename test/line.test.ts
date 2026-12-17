@@ -24,7 +24,7 @@ beforeAll(() => {
     const path = url.pathname.replace("/repos/owner/bot", "");
     const ok = (data: unknown, status = 200) => Response.json(data, { status });
     const issueJson = (i: Issue) => ({ number: i.number, title: i.title, body: `About ${i.title}.`, html_url: `https://github.com/owner/bot/issues/${i.number}`, user: { login: "sentinel" }, labels: i.labels.map((name) => ({ name })), created_at: "2026-12-15T10:00:00Z" });
-    const pullJson = (p: Pull) => ({ number: p.number, title: p.title, body: p.body ?? "Fixes #1", html_url: `https://github.com/owner/bot/pull/${p.number}`, user: { login: p.bot ? "coding-agent[bot]" : p.outsider ? "stranger" : "maintainer", type: p.bot ? "Bot" : "User" }, author_association: p.bot ? "NONE" : p.outsider ? "FIRST_TIME_CONTRIBUTOR" : "COLLABORATOR", draft: !!p.draft, created_at: "2026-12-15T11:00:00Z", merged_at: p.merged ? "2026-12-15T12:00:00Z" : null, merge_commit_sha: p.merged ? "abc" : null, head: { sha: "def" }, labels: [] });
+    const pullJson = (p: Pull) => ({ number: p.number, title: p.title, body: p.body ?? `Fixes #${p.number + 1000}`, html_url: `https://github.com/owner/bot/pull/${p.number}`, user: { login: p.bot ? "coding-agent[bot]" : p.outsider ? "stranger" : "maintainer", type: p.bot ? "Bot" : "User" }, author_association: p.bot ? "NONE" : p.outsider ? "FIRST_TIME_CONTRIBUTOR" : "COLLABORATOR", draft: !!p.draft, created_at: "2026-12-15T11:00:00Z", merged_at: p.merged ? "2026-12-15T12:00:00Z" : null, merge_commit_sha: p.merged ? "abc" : null, head: { sha: "def" }, labels: [] });
     let m: RegExpMatchArray | null;
 
     if (method === "GET" && path === "/issues") return ok([...gh.issues.values()].filter((i) => i.state === "open" && i.labels.includes("finding")).map(issueJson));
@@ -208,4 +208,18 @@ test("a passed pull request's decision records the commit it approved", async ()
   const { pr } = await setup(1);
   const t = await vote(person(0), "pr", pr, "yes");
   expect(t.decision?.sha).toBe("def"); // the fake's head commit
+});
+
+test("two pull requests for one finding: only the newest is up for a vote", async () => {
+  const { finding } = await setup(1);
+  const older = nextNumber++;
+  const newer = nextNumber++;
+  gh.pulls.set(older, { number: older, title: "Fix it", state: "open", merged: false, bot: true, body: `Fixes #${finding}` });
+  gh.pulls.set(newer, { number: newer, title: "Fix it again", state: "open", merged: false, bot: true, body: `Fixes #${finding}` });
+  await board(true);
+  const l = await line(person(0));
+  expect(l.pulls.map((p) => p.number)).toContain(newer);
+  expect(l.pulls.map((p) => p.number)).not.toContain(older);
+  expect(l.superseded).toContainEqual({ number: older, url: `https://github.com/owner/bot/pull/${older}`, by: newer });
+  await expect(vote(person(0), "pr", older, "yes")).rejects.toMatchObject({ status: 404 });
 });

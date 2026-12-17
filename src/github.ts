@@ -180,6 +180,8 @@ export interface Board {
   drafts: Item[];
   /** Open pull requests left out because neither the coding agent nor a maintainer opened them. */
   outside: number;
+  /** Older pull requests that fix the same findings as a newer one: only the newest can be voted on. */
+  superseded: { number: number; url: string; by: number }[];
   /** The last merged pull requests, newest first. */
   merged: Item[];
 }
@@ -211,12 +213,21 @@ async function loadBoard(): Promise<Board> {
     waiting[0]!.linked = [{ number: p.number, url: p.url, title: p.title, state: open.find((o) => o.number === p.number)?.draft ? "draft" : "open" }];
     p.fixes = [waiting[0]!.number];
   }
+  // One pull request per finding: when several fix the same findings (the coding agent got a task twice, say),
+  // only the newest is up for a vote.
+  const newest = new Map<number, number>();
+  for (const p of pulls) for (const f of p.fixes ?? []) newest.set(f, Math.max(newest.get(f) ?? 0, p.number));
+  const superseded = pulls
+    .filter((p) => p.fixes?.length && p.fixes.every((f) => newest.get(f) !== p.number))
+    .map((p) => ({ number: p.number, url: p.url, by: newest.get(p.fixes![0]!)! }));
+  const live = pulls.filter((p) => !superseded.some((s) => s.number === p.number));
   return {
     findings: findings.filter((f) => !f.labels.includes(LABELS.approved.name)),
     approved,
-    pulls,
+    pulls: live,
     drafts: trusted.filter((p) => p.draft).map(fromPull),
     outside: open.length - trusted.length,
+    superseded,
     merged: closed
       .filter((p) => p.merged_at)
       .sort((a, b) => (b.merged_at ?? "").localeCompare(a.merged_at ?? ""))

@@ -87,6 +87,14 @@ async function leave(trigger: Departure["trigger"], afterEpisode?: number): Prom
       await dequeue([n]);
       continue;
     }
+    const newer = (await board(true)).value?.superseded.find((x) => x.number === n);
+    if (newer) {
+      await dequeue([n]);
+      const d = await db.decision(prKey(n));
+      if (d) await db.putDecision(prKey(n), { ...d, status: "failed", error: `Superseded by #${newer.by}, which fixes the same finding.` });
+      await comment(n, `**Off the train**: #${newer.by} fixes the same finding and is newer, so only it can ship. Vote on #${newer.by} in ${factory}.`).catch(() => {});
+      continue;
+    }
     const voted = (await db.decision(prKey(n)))?.sha;
     if (voted && voted !== p.head.sha) {
       await dequeue([n]);
