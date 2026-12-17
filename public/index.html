@@ -23,6 +23,7 @@
       <a href="#line">Production line <span class="badge" id="tab-line-badge"></span></a>
       <a href="#how">How it works</a>
     </nav>
+    <span class="watching" id="watching" hidden></span>
     <button type="button" class="snow-toggle" id="snow-toggle" hidden title="Snow on or off">&#10052;</button>
     <div class="who" id="who"></div>
     <div class="garland" aria-hidden="true"></div>
@@ -63,6 +64,18 @@
         <iframe id="view" title="The bot, seen from behind (drag to orbit, scroll to zoom)" allow="fullscreen"></iframe>
         <div class="screen-empty" id="view-empty">Waiting for the bot's view…</div>
         <canvas class="screen-snow" id="screen-snow" aria-hidden="true"></canvas>
+        <div class="flag" id="flag" hidden>
+          <div class="flag-menu" id="flag-menu" hidden>
+            <p>What's wrong right now?</p>
+            <button type="button" data-reason="stuck">Stuck</button>
+            <button type="button" data-reason="circles">Going in circles</button>
+            <button type="button" data-reason="danger">In danger and not reacting</button>
+            <button type="button" data-reason="waste">Wasting resources</button>
+            <button type="button" data-reason="odd">Did something odd</button>
+          </div>
+          <p class="flag-toast" id="flag-toast" hidden></p>
+          <button type="button" class="flag-btn" id="flag-btn">&#9873; Something's wrong?</button>
+        </div>
         <div class="hud">
           <div class="hud-row">
             <span class="pill" id="ep-state">—</span>
@@ -113,6 +126,16 @@
         <div class="sign-foot" id="sign-foot"></div>
       </div>
 
+      <div class="panel predict" id="predict" hidden>
+        <div class="panel-head"><h2 data-xmas="Will Santa make it?">Predictions</h2><span class="hint" id="predict-lock"></span></div>
+        <p class="predict-q" id="predict-q"></p>
+        <div class="predict-options" id="predict-options"></div>
+        <p class="hint" id="predict-last"></p>
+        <div class="leaders-head"><h3 data-xmas="Elf leaderboard">Leaderboard</h3><span class="hint">predictions, and flags that led to a finding</span></div>
+        <ol class="leaders" id="leaders"></ol>
+        <p class="hint" id="predict-me"></p>
+      </div>
+
       <div class="panel thinking">
         <div class="panel-head"><h2 data-xmas="Santa's brain">The bot's brain</h2><span class="hint" id="think-model"></span></div>
         <div class="stats" id="thinking"></div>
@@ -146,11 +169,17 @@
         <p class="hint">The sentinel files what goes wrong as findings. Vote <b>Build it</b> and the coding agent writes the fix; vote <b>Ship it</b> and the fix ships with the next release, when the running episode ends.</p>
         <p class="hint quorum" id="quorum"></p>
       </div>
+      <div class="line-side">
       <div class="panel sentinel" id="sentinel-panel">
         <div class="panel-head"><h2>Sentinel</h2><span class="hint" id="sentinel-next"></span></div>
         <p class="hint">Reads the bot's new traces every few minutes and files what keeps going wrong as findings.</p>
         <div id="sentinel-last"></div>
         <ol class="runs" id="sentinel-runs"></ol>
+      </div>
+      <div class="panel" id="moments-panel">
+        <div class="panel-head"><h2>Flagged moments</h2><span class="hint">from the "Something's wrong?" button</span></div>
+        <ol class="moments" id="moments"><li class="muted">Nobody has flagged a moment yet.</li></ol>
+      </div>
       </div>
 
     </div>

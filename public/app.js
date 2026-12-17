@@ -99,8 +99,10 @@ let live = null; // { timer, fetchedAt }
 
 async function pollLive() {
   try {
-    const { timer, game } = await getJSON("/api/live");
+    const { timer, game, watching } = await getJSON("/api/live");
     if (timer) live = { timer, fetchedAt: Date.now() };
+    renderWatching(watching);
+    $("flag").hidden = !(me && timer?.state === "running");
     updateHow({ timer });
     renderGame(game, timer);
   } catch {}
@@ -531,6 +533,122 @@ async function pollSentinel() {
   $("sentinel-runs").innerHTML = (s.running ? s.runs : older).slice(0, 4).map(runLine).join("");
 }
 
+// ---- Elves watching ---------------------------------------------------------------------------------------
+
+function renderWatching(n) {
+  const el = $("watching");
+  el.hidden = !n;
+  el.textContent = isChristmas() ? `${n} ${n === 1 ? "elf" : "elves"} watching` : `${n} watching`;
+}
+
+// ---- Predictions --------------------------------------------------------------------------------------------
+
+let prediction = null;
+
+function renderPredict(p) {
+  prediction = p;
+  const el = $("predict");
+  el.hidden = !p?.episode;
+  if (!p?.episode) return;
+  const who = isChristmas() ? "Santa" : "the bot";
+  $("predict-q").textContent = p.open ? `How long will ${who} last in episode ${p.episode}?` : `Episode ${p.episode} is under way: predictions are locked.`;
+  $("predict-lock").textContent = p.open && p.locksInSec != null ? `locks ${p.locksInSec > 60 ? "two minutes into the episode" : `in ${p.locksInSec}s`}` : "";
+  const total = p.buckets.reduce((n, b) => n + b.count, 0) || 1;
+  $("predict-options").innerHTML = p.buckets
+    .map(
+      (b) => `<button type="button" class="opt${p.mine === b.key ? " on" : ""}" data-bucket="${b.key}" ${p.open && me ? "" : "disabled"}>
+        <span class="opt-bar" style="width:${(b.count / total) * 100}%"></span><span class="opt-label">${esc(b.label)}</span><span class="opt-count">${b.count}</span></button>`,
+    )
+    .join("");
+  const last = p.last;
+  const label = (k) => p.buckets.find((b) => b.key === k)?.label ?? "";
+  $("predict-last").textContent = last
+    ? last.bucket
+      ? `Episode ${last.episode}: ${label(last.bucket).toLowerCase()} (${clockText(last.survivedTicks)}). ${last.winners} of ${last.players} got it right.`
+      : `Episode ${last.episode} didn't count: it stalled or was cut short.`
+    : "";
+  $("leaders").innerHTML = p.top.length
+    ? p.top.map((t, i) => `<li class="${t.me ? "me" : ""}"><span class="rank">${i + 1}</span><span>${esc(t.elf)}</span><b>${t.points}</b></li>`).join("")
+    : '<li class="muted">No points yet: make the first prediction.</li>';
+  $("predict-me").textContent = p.me ? `You are ${p.me.elf}: ${p.me.points} point${p.me.points === 1 ? "" : "s"}${p.me.rank ? `, #${p.me.rank}` : ""}.` : "";
+}
+
+async function pollPredict() {
+  try {
+    renderPredict(await getJSON("/api/predict"));
+  } catch {}
+}
+
+$("predict-options").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-bucket]");
+  if (!b || !prediction) return;
+  b.disabled = true;
+  try {
+    renderPredict(await postJSON("/api/predict", { episode: prediction.episode, bucket: b.dataset.bucket }));
+  } catch (err) {
+    alert(err.message || err);
+    pollPredict();
+  }
+});
+
+// ---- Something's wrong? -------------------------------------------------------------------------------------
+
+function flagToast(text) {
+  const t = $("flag-toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(flagToast.timer);
+  flagToast.timer = setTimeout(() => (t.hidden = true), 7000);
+}
+
+$("flag-btn").addEventListener("click", () => ($("flag-menu").hidden = !$("flag-menu").hidden));
+$("flag-menu").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-reason]");
+  if (!b) return;
+  $("flag-menu").hidden = true;
+  try {
+    const { moment: m } = await postJSON("/api/flag", { reason: b.dataset.reason });
+    const more = Math.max(0, m.needed - m.flaggers);
+    flagToast(
+      m.status === "queued"
+        ? `Thanks! ${m.flaggers} ${m.flaggers === 1 ? "person" : "people"} flagged this moment. The sentinel will look at it in about ten minutes.`
+        : `Thanks! ${more} more ${more === 1 ? "person" : "people"} flagging this moment and the sentinel takes a look.`,
+    );
+    pollMoments();
+  } catch (err) {
+    flagToast(String(err.message || err));
+  }
+});
+
+const MOMENT_STATUS = {
+  collecting: "waiting for one more flag",
+  queued: "the sentinel will look soon",
+  investigating: "the sentinel is looking",
+  filed: "filed as a finding",
+  matched: "matched an open finding",
+  nothing: "the sentinel found nothing wrong",
+  full: "the board is full: try again later",
+  skipped: "skipped: today's investigations are used up",
+  failed: "the investigation failed",
+};
+
+async function pollMoments() {
+  let r;
+  try {
+    r = await getJSON("/api/flags");
+  } catch {
+    return;
+  }
+  $("moments").innerHTML = r.moments.length
+    ? r.moments
+        .map((m) => {
+          const link = m.issue ? ` <a href="${esc(m.url || `#line`)}" target="_blank" rel="noopener">#${m.issue}</a>` : "";
+          return `<li><span class="num">ep ${m.episode} · ${esc(m.at)}</span><span>${esc(m.reasons)} · ${m.flaggers} flag${m.flaggers === 1 ? "" : "s"}${m.mine ? " · yours" : ""}</span><span class="st ${m.status}">${esc(MOMENT_STATUS[m.status] ?? m.status)}${link}</span></li>`;
+        })
+        .join("")
+    : '<li class="muted">Nobody has flagged a moment yet.</li>';
+}
+
 function showError(text) {
   $("errors").hidden = false;
   $("errors").textContent = text;
@@ -563,4 +681,8 @@ every(pollOverview, 30000);
 every(pollLine, 20000);
 pollSentinel();
 every(pollSentinel, 30000);
+pollPredict();
+every(pollPredict, 5000);
+pollMoments();
+every(pollMoments, 30000);
 setInterval(drawClock, 250);

@@ -46,6 +46,17 @@ interface Backend {
   getJSON<T>(key: string): Promise<T | null>;
   setJSON(key: string, value: unknown): Promise<void>;
   del(key: string): Promise<void>;
+  // For predictions and flags.
+  hgetall(key: string): Promise<Record<string, string>>;
+  hset(key: string, field: string, value: string): Promise<void>;
+  /** Adds to a member's score in a sorted set, and returns the new score. */
+  zincrby(key: string, by: number, member: string): Promise<number>;
+  /** The top `n` members, highest score first. */
+  ztop(key: string, n: number): Promise<[string, number][]>;
+  /** A member's score and 0-based rank, highest first, or null when it has none. */
+  zstanding(key: string, member: string): Promise<{ score: number; rank: number } | null>;
+  /** Adds 1 to a counter that expires `ttlSec` after it was created, and returns the new count. */
+  bump(key: string, ttlSec: number): Promise<number>;
 }
 
 class MemoryBackend implements Backend {
@@ -90,6 +101,41 @@ class MemoryBackend implements Backend {
   async del(key: string) {
     this.kv.delete(key);
     this.hashes.delete(key);
+  }
+  async hgetall(key: string) {
+    return Object.fromEntries(this.hashes.get(key) ?? []);
+  }
+  async hset(key: string, field: string, value: string) {
+    const h = this.hashes.get(key) ?? new Map<string, string>();
+    h.set(field, value);
+    this.hashes.set(key, h);
+  }
+  private zsets = new Map<string, Map<string, number>>();
+  async zincrby(key: string, by: number, member: string) {
+    const z = this.zsets.get(key) ?? new Map<string, number>();
+    const score = (z.get(member) ?? 0) + by;
+    z.set(member, score);
+    this.zsets.set(key, z);
+    return score;
+  }
+  private sorted(key: string): [string, number][] {
+    return [...(this.zsets.get(key) ?? new Map<string, number>())].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }
+  async ztop(key: string, n: number) {
+    return this.sorted(key).slice(0, n);
+  }
+  async zstanding(key: string, member: string) {
+    const all = this.sorted(key);
+    const rank = all.findIndex(([m]) => m === member);
+    return rank < 0 ? null : { score: all[rank]![1], rank };
+  }
+  private counters = new Map<string, { n: number; until: number }>();
+  async bump(key: string, ttlSec: number) {
+    const now = Date.now();
+    const c = this.counters.get(key);
+    const next = c && c.until > now ? { n: c.n + 1, until: c.until } : { n: 1, until: now + ttlSec * 1000 };
+    this.counters.set(key, next);
+    return next.n;
   }
 }
 
@@ -143,6 +189,27 @@ class RedisBackend implements Backend {
   }
   async del(key: string) {
     await this.r.send("DEL", [key]);
+  }
+  async hgetall(key: string) {
+    return Object.fromEntries(pairs(await this.r.send("HGETALL", [key])));
+  }
+  async hset(key: string, field: string, value: string) {
+    await this.r.send("HSET", [key, field, value]);
+  }
+  async zincrby(key: string, by: number, member: string) {
+    return Number(await this.r.send("ZINCRBY", [key, String(by), member]));
+  }
+  async ztop(key: string, n: number) {
+    return pairs(await this.r.send("ZREVRANGE", [key, "0", String(n - 1), "WITHSCORES"])).map(([m, s]) => [m, Number(s)] as [string, number]);
+  }
+  async zstanding(key: string, member: string) {
+    const [score, rank] = await Promise.all([this.r.send("ZSCORE", [key, member]), this.r.send("ZREVRANK", [key, member])]);
+    return score == null || rank == null ? null : { score: Number(score), rank: Number(rank) };
+  }
+  async bump(key: string, ttlSec: number) {
+    const n = Number(await this.r.send("INCR", [key]));
+    if (n === 1) await this.r.send("EXPIRE", [key, String(ttlSec)]);
+    return n;
   }
 }
 

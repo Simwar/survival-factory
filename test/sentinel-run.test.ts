@@ -71,7 +71,8 @@ afterAll(() => {
   globalThis.fetch = realFetch;
 });
 
-const { runSentinel: realRun, sentinelStatus } = await import("../src/sentinel/run");
+const { runSentinel: realRun, sentinelStatus, investigate: realInvestigate } = await import("../src/sentinel/run");
+const investigate = (note: string) => realInvestigate({ from: new Date(Date.now() - 15 * 60_000), note }, fakeCheck as never);
 const runSentinel = (trigger: "schedule" | "admin") => realRun(trigger, fakeCheck as never);
 const { resetMemoryStore } = await import("../src/store");
 
@@ -187,4 +188,32 @@ test("a finding closed in a cleanup is filed again if it keeps happening; a reje
   const run = await runSentinel("schedule");
   expect(run.filed.map((f) => f.title)).toEqual(["Issue 40"]);
   expect(issues.length).toBe(3);
+});
+
+test("a flagged moment files its finding with the flag note on top", async () => {
+  nextFindings = [finding(50)];
+  const r = await investigate("**Flagged by 2 elves** in the Survival Factory, episode 7 at 3:10: Stuck ×2.");
+  expect(r).toMatchObject({ status: "filed", issue: 100 });
+  expect(issues[0]!.body.startsWith("**Flagged by 2 elves**")).toBe(true);
+  expect(issues[0]!.labels).toEqual(["finding"]);
+});
+
+test("a flagged moment that matches an open finding comments on it instead", async () => {
+  nextFindings = [finding(51)];
+  await runSentinel("schedule"); // files #100
+  const r = await investigate("**Flagged by 3 elves** in episode 8.");
+  expect(r).toMatchObject({ status: "matched", issue: 100 });
+  expect(issues.length).toBe(1);
+  expect(comments.find((c) => c.number === 100)?.body).toContain("The sentinel matched the moment to this finding.");
+});
+
+test("a flagged moment finds nothing, or waits for room on a full board", async () => {
+  nextFindings = [];
+  expect((await investigate("note")).status).toBe("nothing");
+  nextFindings = [finding(52), finding(53)];
+  await runSentinel("schedule");
+  nextFindings = [finding(54)];
+  await runSentinel("schedule"); // 3 waiting: the limit in this file
+  nextFindings = [finding(55)];
+  expect((await investigate("note")).status).toBe("full");
 });

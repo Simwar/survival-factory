@@ -62,6 +62,17 @@ off the train and its votes reset. Findings need no such check: only collaborato
 
 Admins (`ADMIN_EMAILS`) can pass or reject anything.
 
+**Elves.** People take part without typing anything, so there is nothing to moderate:
+
+- *Predictions*: before an episode or in its first two minutes, pick how long the bot will last (five fixed ranges). The
+  right range scores 10 points, a neighbouring one 3; stalled and aborted episodes don't count (`src/predict.ts`).
+- *Something's wrong?*: a button on the live view with five fixed reasons. Flags a minute apart make one moment; two people
+  (or one admin) queue it, and ten minutes later the sentinel reads the traces around it and files a finding with the flag
+  on top, or comments on the open finding it matches. One flag a minute, five an episode, ten investigations a day; flags
+  that lead to a finding score 5 points (`src/flags.ts`).
+- *Elves watching*: how many people have the page open.
+- The leaderboard shows generated elf names (`src/elves.ts`), never account names.
+
 **Every action is traced.** Each vote (and each refused vote), overrule, admin action and release is a trace in the
 factory's Astropods observability (`src/audit.ts`). The trace carries the person's platform user ID
 (`langfuse.user.id`), which Astropods shows as their name, never their email. Each proposal is one session

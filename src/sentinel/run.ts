@@ -5,7 +5,7 @@ import { accessToken, API_URL, deployment } from "../astro";
 import { BOT_ID } from "../bot";
 import { board, comment, createIssue, issuesByMe, LABELS } from "../github";
 import { db } from "../store";
-import { improvementCheck, type ImprovementState } from "./vendor/checks/improvement/index.ts";
+import { improvementCheck, STATE_FORMAT, type ImprovementState } from "./vendor/checks/improvement/index.ts";
 import { AstropodsClient } from "./vendor/shared/astropods.ts";
 import type { Check, SentinelFinding } from "./vendor/shared/check.ts";
 import { llmConfigFromEnv } from "./vendor/shared/llm.ts";
@@ -74,11 +74,12 @@ async function filedFingerprints(): Promise<Record<string, number>> {
   return filed;
 }
 
-function issueBody(f: SentinelFinding, window: { start?: string; end: string }): string {
+function issueBody(f: SentinelFinding, window: { start?: string; end: string }, note?: string): string {
   const traces = (f.traces ?? []).slice(0, 10);
   const more = (f.traces?.length ?? 0) > traces.length ? ", …" : "";
   const where = FACTORY_URL ? `the [Survival Factory](${FACTORY_URL})` : "the Survival Factory";
   return [
+    note ?? "",
     f.why,
     `**Severity:** ${f.severity === "fail" ? "high" : "medium"}`,
     traces.length ? `**Traces** (in the bot's Astropods deployment \`${BOT_ID}\`): ${traces.map((t) => `\`${t}\``).join(", ")}${more}` : "",
@@ -201,4 +202,67 @@ export function scheduleSentinel(): void {
   };
   tick(60_000);
   console.log(`[sentinel] every ${INTERVAL_MIN} min with ${llm?.model ?? "no model"}; first run in a minute`);
+}
+
+export interface Investigation {
+  status: "filed" | "matched" | "nothing" | "full";
+  issue?: number;
+  url?: string;
+  summary?: string;
+}
+
+/**
+ * A focused run for a flagged moment: the improvement check on the bot's traces since `from`, without touching
+ * the scheduled runs' state. It files the first new finding with `note` on top, or comments on an open finding
+ * the moment matches, or finds nothing. It waits for a scheduled run in progress.
+ */
+export async function investigate({ from, note }: { from: Date; note: string }, check: Check<ImprovementState> = improvementCheck): Promise<Investigation> {
+  if (running) await running.catch(() => {});
+  const root = tracer.startTrace("sentinel investigation", { "astro.agent.name": "survival-factory", "session.id": `sentinel-${BOT_ID}` });
+  try {
+    const saved = check.stateOf(await db.getJSON(STATE));
+    const start = from.toISOString();
+    const state: ImprovementState = { ...(saved ?? { format: STATE_FORMAT }), format: STATE_FORMAT, lastPulledAt: start };
+    const dep = await deployment(BOT_ID);
+    const client = new AstropodsClient(API_URL, await accessToken(true));
+    const end = new Date().toISOString();
+    const outcome = await check.run(
+      {
+        env: { LOOKBACK_DAYS: "1", MAX_TRACES_PER_ANALYSIS: "40" },
+        client,
+        deploymentId: BOT_ID,
+        deploymentName: dep.display_name || dep.name || BOT_ID,
+        deployment: { id: dep.id ?? BOT_ID, build_id: dep.build_id, name: dep.name, display_name: dep.display_name },
+        llm,
+        end,
+        root,
+      },
+      state,
+    ); // its state is not saved: the scheduled runs keep their own window and ledger
+    const candidates = outcome.findings.filter((f) => f.fingerprint && f.severity !== "info");
+    if (!candidates.length) return { status: "nothing", summary: outcome.summary };
+    const filed = await filedFingerprints();
+    const b = (await board(true)).value;
+    const open = new Set([...(b?.findings ?? []), ...(b?.approved ?? [])].map((i) => i.number));
+    const match = candidates.map((f) => filed[f.fingerprint!]).find((n) => n && open.has(n));
+    if (match) {
+      await comment(match, `${note}\n\nThe sentinel matched the moment to this finding.`);
+      return { status: "matched", issue: match, summary: outcome.summary };
+    }
+    const fresh = candidates.find((f) => !filed[f.fingerprint!]);
+    if (!fresh) return { status: "nothing", summary: outcome.summary };
+    if ((b?.findings.length ?? 0) >= MAX_OPEN_FINDINGS) return { status: "full", summary: outcome.summary };
+    const issue = await createIssue(fresh.title, issueBody(fresh, { start, end }, note), [LABELS.finding.name]);
+    filed[fresh.fingerprint!] = issue.number;
+    await db.setJSON(FILED, filed);
+    await board(true);
+    console.log(`[sentinel] a flagged moment filed #${issue.number}: ${fresh.title}`);
+    return { status: "filed", issue: issue.number, url: issue.url, summary: outcome.summary };
+  } catch (err) {
+    root.error(err);
+    throw err;
+  } finally {
+    root.end();
+    void tracer.flush();
+  }
 }

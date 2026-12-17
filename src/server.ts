@@ -8,6 +8,9 @@ import { line, LineError, overrule, sweep, vote, type Kind } from "./line";
 import { runSentinel, scheduleSentinel, sentinelRunning, sentinelStatus } from "./sentinel/run";
 import { depart, startTrain } from "./train";
 import { record } from "./audit";
+import { watchers, watching } from "./elves";
+import { flag, FlagError, REASONS, recentMoments, startFlags } from "./flags";
+import { predict, PredictError, predictionStatus, settle } from "./predict";
 import { ACTIVE_DAYS, activePeople, storeKind, threshold, touch } from "./store";
 
 const PORT = Number(process.env.PORT || 80);
@@ -124,6 +127,14 @@ async function post(path: string, req: Request, who: Viewer | null): Promise<Res
         throw err;
       }
     }
+    case "/api/predict": {
+      const episode = Number(body.episode);
+      await predict(who, episode, body.bucket);
+      record({ name: `Predicted episode ${episode}: ${String(body.bucket)}`, who, session: `predict:${episode}`, attributes: { "factory.episode": episode, "factory.bucket": String(body.bucket) } });
+      return json(await predictionStatus(who));
+    }
+    case "/api/flag":
+      return json({ moment: await flag(who, body.reason) });
     case "/api/admin/new-episode":
     case "/api/admin/clear-results": {
       if (!who.admin) return json({ error: "Only admins can do that" }, 403);
@@ -170,9 +181,14 @@ Bun.serve({
         case "/api/me":
           return json({ viewer: who, store: storeKind, repo: REPO, season: season() });
         case "/api/live": {
+          if (who) watching(who.id);
           const [t, g] = await Promise.all([timerState(), gameState()]);
-          return json({ timer: t.value ?? null, game: g.value ?? null, at: t.at, error: t.error });
+          return json({ timer: t.value ?? null, game: g.value ?? null, watching: watchers(), at: t.at, error: t.error });
         }
+        case "/api/predict":
+          return json(await predictionStatus(who));
+        case "/api/flags":
+          return json({ reasons: REASONS, moments: await recentMoments(who) });
         case "/api/overview":
           return json(await overview());
         case "/api/line":
@@ -183,7 +199,7 @@ Bun.serve({
           return url.pathname.startsWith("/api/") ? json({ error: "not found" }, 404) : staticFile(url.pathname);
       }
     } catch (err) {
-      if (err instanceof LineError) return json({ error: err.message }, err.status);
+      if (err instanceof LineError || err instanceof PredictError || err instanceof FlagError) return json({ error: err.message }, err.status);
       console.error(err);
       return json({ error: err instanceof Error ? err.message : "internal error" }, 500);
     }
@@ -221,3 +237,5 @@ if (process.env.GITHUB_TOKEN) setInterval(() => void sweep(), 5 * 60_000);
 
 scheduleSentinel();
 if (process.env.GITHUB_TOKEN) startTrain();
+setInterval(() => void settle().catch((e) => console.error(`[predict] ${e instanceof Error ? e.message : e}`)), 30_000);
+if (process.env.GITHUB_TOKEN) startFlags();
