@@ -7,17 +7,22 @@ process.env.BOT_DEPLOYMENT_ID = "dep-1";
 process.env.ASTRO_CLIENT_ID = "client";
 process.env.ASTRO_CLIENT_SECRET = "secret";
 process.env.BOT_TIMER_URL = "http://timer.test";
+process.env.TRAIN_GITHUB_WAIT_MS = "0";
 delete process.env.REDIS_URL;
 
-type Pull = { number: number; title: string; state: "open" | "closed"; merged: boolean; body: string; conflict?: boolean };
+type Pull = { number: number; title: string; state: "open" | "closed"; merged: boolean; body: string; conflict?: boolean; ref?: string; byOwner?: boolean };
 const gh = {
   refs: new Map<string, string>(),
   pulls: new Map<number, Pull>(),
   issues: new Map<number, { state: string }>(),
   comments: [] as { number: number; body: string }[],
   mainUpdates: 0,
-  moveMainDuringNextDeparture: false,
   staged: new Map<string, number[]>(), // staging branch -> pull requests merged into it
+  releases: [] as number[], // release pull requests the train opened
+  refuseMerges: 0, // how many release merges GitHub refuses (a ruleset, say)
+  notMergeableYet: 0, // how many release merges answer "not mergeable" while GitHub works it out
+  markLag: 0, // how many reads of a shipped pull request still show it open
+  lagging: new Map<number, number>(),
 };
 const world = { timer: "running", episodeId: 5, lastEpisode: 4, botStatus: "Running" };
 let shaSeq = 0;
@@ -44,10 +49,6 @@ beforeAll(() => {
       const name = body.ref.replace("refs/heads/", "");
       gh.refs.set(name, body.sha);
       gh.staged.set(name, []);
-      if (gh.moveMainDuringNextDeparture) {
-        gh.refs.set("main", sha()); // someone pushed to main meanwhile
-        gh.moveMainDuringNextDeparture = false;
-      }
       return ok({}, 201);
     }
     if (method === "POST" && path === "/merges") {
@@ -57,13 +58,35 @@ beforeAll(() => {
       gh.staged.get(body.base)!.push(p.number);
       return ok({ sha: gh.refs.get(body.base) }, 201);
     }
-    if (method === "PATCH" && path === "/git/refs/heads/main") {
-      const staging = [...gh.staged.keys()].find((k) => gh.refs.get(k) === body.sha)!;
-      const base = gh.refs.get(staging + ":base");
-      if (base && base !== gh.refs.get("main")) return ok({ message: "Update is not a fast forward" }, 422);
-      gh.refs.set("main", body.sha);
+    if (method === "POST" && path === "/pulls") {
+      // The train's release pull request, from its staging branch.
+      const n = 900 + gh.releases.length;
+      gh.releases.push(n);
+      gh.pulls.set(n, { number: n, title: body.title, state: "open", merged: false, body: body.body, ref: body.head, byOwner: true });
+      return ok({ number: n }, 201);
+    }
+    if (method === "PUT" && (m = path.match(/^\/pulls\/(\d+)\/merge$/))) {
+      const release = gh.pulls.get(Number(m[1]))!;
+      if (gh.notMergeableYet > 0) {
+        gh.notMergeableYet--;
+        return ok({ message: "Pull Request is not mergeable" }, 405);
+      }
+      if (gh.refuseMerges > 0) {
+        gh.refuseMerges--;
+        return ok({ message: "Repository rule violations found\n\nAt least 1 approving review is required by reviewers with write access." }, 405);
+      }
+      if (body.sha !== gh.refs.get(release.ref!)) return ok({ message: "Head branch was modified" }, 409);
+      gh.refs.set("main", sha()); // a merge commit
       gh.mainUpdates++;
-      for (const n of gh.staged.get(staging) ?? []) Object.assign(gh.pulls.get(n)!, { merged: true, state: "closed" }); // GitHub marks them merged
+      Object.assign(release, { merged: true, state: "closed" });
+      for (const n of gh.staged.get(release.ref!) ?? []) {
+        if (gh.markLag) gh.lagging.set(n, gh.markLag); // GitHub notices a moment later
+        else Object.assign(gh.pulls.get(n)!, { merged: true, state: "closed" });
+      }
+      return ok({ sha: gh.refs.get("main"), merged: true });
+    }
+    if (method === "PATCH" && (m = path.match(/^\/pulls\/(\d+)$/))) {
+      Object.assign(gh.pulls.get(Number(m[1]))!, { state: body.state });
       return ok({});
     }
     if (method === "DELETE" && (m = path.match(/^\/git\/refs\/heads\/(.+)$/))) {
@@ -73,9 +96,16 @@ beforeAll(() => {
     }
     if (method === "GET" && (m = path.match(/^\/pulls\/(\d+)$/))) {
       const p = gh.pulls.get(Number(m[1]))!;
-      return ok({ number: p.number, title: p.title, state: p.state, merged: p.merged, body: p.body, head: { sha: `head-${p.number}` }, mergeable_state: "clean", html_url: "", user: null, draft: false, created_at: "", labels: [] });
+      const lag = gh.lagging.get(p.number);
+      if (lag !== undefined) {
+        if (lag <= 1) {
+          gh.lagging.delete(p.number);
+          Object.assign(p, { merged: true, state: "closed" });
+        } else gh.lagging.set(p.number, lag - 1);
+      }
+      return ok({ number: p.number, title: p.title, state: p.state, merged: p.merged, body: p.body, head: { sha: `head-${p.number}`, ref: p.ref ?? `branch-${p.number}` }, mergeable_state: "clean", html_url: "", user: null, draft: false, created_at: "", labels: [] });
     }
-    if (method === "GET" && path === "/pulls") return ok([...gh.pulls.values()].filter((p) => p.state === url.searchParams.get("state")).map((p) => ({ number: p.number, title: p.title, body: p.body, html_url: "", user: null, draft: false, created_at: "", merged_at: p.merged ? "2026-12-16T10:00:00Z" : null, merge_commit_sha: null, head: { sha: `head-${p.number}` }, labels: [], author_association: "COLLABORATOR" })));
+    if (method === "GET" && path === "/pulls") return ok([...gh.pulls.values()].filter((p) => p.state === url.searchParams.get("state")).map((p) => ({ number: p.number, title: p.title, body: p.body, html_url: "", user: null, draft: false, created_at: "", merged_at: p.merged ? "2026-12-16T10:00:00Z" : null, merge_commit_sha: null, head: { sha: `head-${p.number}`, ref: p.ref ?? `branch-${p.number}` }, labels: [], author_association: p.byOwner ? "OWNER" : "COLLABORATOR" })));
     if (method === "GET" && path === "/issues") return ok([]);
     if (method === "GET" && (m = path.match(/^\/issues\/(\d+)$/))) return ok(gh.issues.get(Number(m[1])) ?? { state: "closed" });
     if (method === "PATCH" && (m = path.match(/^\/issues\/(\d+)$/))) {
@@ -96,6 +126,7 @@ afterAll(() => {
 const { trainTick, depart, queued, enqueue, trainStatus } = await import("../src/train");
 const store = await import("../src/store"); // store.db, live: resetMemoryStore replaces it
 const { forget } = await import("../src/memo");
+const { board } = await import("../src/github");
 
 const fresh = () => ["timer:state", "timer:results", "bot", "github:board"].forEach(forget);
 let nextNumber = 50;
@@ -115,6 +146,9 @@ beforeEach(() => {
   gh.refs.set("main", "sha0");
   gh.comments.length = 0;
   gh.mainUpdates = 0;
+  gh.releases.length = 0;
+  Object.assign(gh, { refuseMerges: 0, notMergeableYet: 0, markLag: 0 });
+  gh.lagging.clear();
   fresh();
 });
 
@@ -136,6 +170,22 @@ test("while an episode runs the train waits; when it ends, the queue ships as on
   expect(shipped).toMatch(new RegExp(`^\\*\\*Shipped\\*\\* by the \\[?Survival Factory\\S* together with #${b}, after episode 4 ended`));
   expect(gh.issues.get(a + 1000)!.state).toBe("closed"); // its "Fixes #" issue
   expect([...gh.refs.keys()].some((k) => k.startsWith("factory/release-"))).toBe(false); // the staging branch is gone
+  // It went in through one release pull request, which the board never offers for a vote.
+  expect(gh.releases).toHaveLength(1);
+  expect(run!.release).toBe(gh.releases[0]);
+  expect(shipped).toContain(`in #${gh.releases[0]} (`);
+  expect(gh.pulls.get(gh.releases[0]!)).toMatchObject({ merged: true, title: `Release: #${a}, #${b}` });
+  const b2 = (await board(true)).value!;
+  expect(b2.merged.map((p) => p.number)).not.toContain(gh.releases[0]);
+  expect(b2.merged.map((p) => p.number)).toEqual(expect.arrayContaining([a, b]));
+});
+
+test("the train's release pull request is never up for a vote, nor counted as an outsider's", async () => {
+  gh.pulls.set(990, { number: 990, title: "Release: #1", state: "open", merged: false, body: "", ref: "factory/release-1-abc", byOwner: true });
+  const b = (await board(true)).value!;
+  expect(b.pulls.map((p) => p.number)).not.toContain(990);
+  expect(b.outside).toBe(0);
+  gh.pulls.delete(990);
 });
 
 test("a pull request that conflicts is taken off the train and told why; the others ship", async () => {
@@ -149,24 +199,65 @@ test("a pull request that conflicts is taken off the train and told why; the oth
   expect(await queued()).toEqual([]);
 });
 
-test("when main moves while the train leaves, nothing ships and it leaves again next time", async () => {
+test("when GitHub refuses the release, nothing ships, it says why, and it waits before trying again", async () => {
   const a = await passedPull();
   world.timer = "ended";
-  gh.moveMainDuringNextDeparture = true;
-  // The fake refuses a non-fast-forward when the staging branch's base is no longer main's head.
-  const realSet = gh.refs.set.bind(gh.refs);
-  gh.refs.set = ((k: string, v: string) => {
-    if (k.startsWith("factory/release-") && !gh.refs.has(`${k}:base`)) realSet(`${k}:base`, v);
-    return realSet(k, v);
-  }) as typeof gh.refs.set;
+  gh.refuseMerges = 1;
   const run = await trainTick();
-  gh.refs.set = realSet;
-  expect(run?.shipped).toEqual([]);
-  expect(run?.error).toContain("main moved");
+  expect(run).toMatchObject({ shipped: [], conflicts: [] });
+  expect(run?.error).toContain("Repository rule violations found");
+  expect(Date.parse(run!.retryAt!)).toBeGreaterThan(Date.now() + 14 * 60_000);
   expect(await queued()).toEqual([a]);
   expect(gh.mainUpdates).toBe(0);
-  const again = await trainTick();
-  expect(again?.shipped).toEqual([a]);
+  expect(gh.pulls.get(gh.releases[0]!)!.state).toBe("closed"); // the release pull request doesn't stay open
+  expect([...gh.refs.keys()].some((k) => k.startsWith("factory/release-"))).toBe(false);
+  expect((await store.db.decision(`pr:${a}`))?.status).toBe("queued");
+  expect(gh.comments.some((c) => c.number === a)).toBe(false); // nobody is told it shipped
+
+  // It holds: the next checks don't open another release pull request.
+  fresh();
+  expect(await trainTick()).toBeNull();
+  expect(gh.releases).toHaveLength(1);
+  const status = await trainStatus();
+  expect(status.departs).toMatch(/^after \d\d:\d\d UTC, when it tries again: GitHub refused the last try$/);
+  expect(status.last?.error).toContain("Repository rule violations found");
+
+  // An admin can still ship at once, and a shipped train ends the hold.
+  const now = await depart("admin");
+  expect(now?.shipped).toEqual([a]);
+  fresh();
+  expect((await trainStatus()).departs).not.toContain("refused");
+});
+
+test("after the hold, the train tries again on its own", async () => {
+  process.env.TRAIN_RETRY_MIN = "0";
+  try {
+    const a = await passedPull();
+    world.timer = "ended";
+    gh.refuseMerges = 1;
+    expect((await trainTick())?.error).toBeTruthy();
+    fresh();
+    expect((await trainTick())?.shipped).toEqual([a]);
+  } finally {
+    delete process.env.TRAIN_RETRY_MIN;
+  }
+});
+
+test("while GitHub works out whether the release can merge, the train asks again", async () => {
+  const a = await passedPull();
+  world.timer = "ended";
+  gh.notMergeableYet = 2;
+  const run = await trainTick();
+  expect(run?.shipped).toEqual([a]);
+  expect(gh.releases).toHaveLength(1);
+});
+
+test("a shipped pull request GitHub marks merged a moment later stays merged, not closed", async () => {
+  const a = await passedPull();
+  world.timer = "ended";
+  gh.markLag = 3;
+  await trainTick();
+  expect(gh.pulls.get(a)).toMatchObject({ merged: true });
 });
 
 test("while the bot is paused the train waits: a paused deployment can't be redeployed", async () => {

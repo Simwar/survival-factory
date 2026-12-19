@@ -3,6 +3,8 @@
 import { memo } from "./memo";
 
 export const REPO = process.env.BOT_REPO || "Simwar/astro-mindcraft-ce";
+/** The release train's staging branches. Their release pull requests are the train's own, never voted on. */
+export const RELEASE_PREFIX = "factory/release-";
 const API = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, ""); // overridden only to develop locally
 
 export const LABELS = {
@@ -65,7 +67,7 @@ interface RawPull {
   created_at: string;
   merged_at: string | null;
   merge_commit_sha: string | null;
-  head: { sha: string };
+  head: { sha: string; ref?: string };
   labels: RawLabel[];
   /** OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, NONE… */
   author_association?: string;
@@ -193,7 +195,9 @@ async function loadBoard(): Promise<Board> {
     gh<RawPull[]>("GET", `/repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=30`),
   ]);
   const findings = issues.filter((i) => !i.pull_request).map(fromIssue);
-  const trusted = open.filter(trustedPull);
+  const releasePull = (p: RawPull) => !!p.head?.ref?.startsWith(RELEASE_PREFIX);
+  const proposed = open.filter((p) => !releasePull(p));
+  const trusted = proposed.filter(trustedPull);
   const ready = trusted.filter((p) => !p.draft);
   // The list leaves out mergeability; each pull request's own record has it.
   const pulls = await Promise.all(
@@ -226,10 +230,10 @@ async function loadBoard(): Promise<Board> {
     approved,
     pulls: live,
     drafts: trusted.filter((p) => p.draft).map(fromPull),
-    outside: open.length - trusted.length,
+    outside: proposed.length - trusted.length,
     superseded,
     merged: closed
-      .filter((p) => p.merged_at)
+      .filter((p) => p.merged_at && !releasePull(p))
       .sort((a, b) => (b.merged_at ?? "").localeCompare(a.merged_at ?? ""))
       .slice(0, 8)
       .map(fromPull),

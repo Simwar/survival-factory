@@ -49,10 +49,18 @@ people it needs 2. Open proposals are checked again every 5 minutes, because the
 
 **The release train.** A pull request that passes isn't merged at once. It waits for the running episode to end, then
 every pull request that passed ships together as one push to the default branch: the factory merges them into a temporary
-`factory/release-…` branch and moves the default branch to it in one update. So the bot gets one new build and one
-redeploy (with the repository connected to its blueprint), and no survival run is cut short. A pull request that
-conflicts is taken off the train and told why; if the branch moved meanwhile, the train leaves on the next check. It waits
-while the bot is paused, since a paused deployment can't be redeployed. Admins can ship at once (`src/train.ts`).
+`factory/release-…` branch, opens one release pull request from it, and merges that with a merge commit. So the bot gets
+one new build and one redeploy (with the repository connected to its blueprint), and no survival run is cut short. A pull
+request that conflicts is taken off the train and told why. If GitHub refuses the release, nothing ships, admins see
+GitHub's answer on the train, and it tries again 15 minutes later (`TRAIN_RETRY_MIN`). It waits while the bot is paused,
+since a paused deployment can't be redeployed. Admins can ship at once (`src/train.ts`).
+
+**The bot repository's main branch** takes changes only through pull requests, with a code owner's review
+(`.github/CODEOWNERS` names only the owner) and approval of the latest push. The coding agent's GitHub App is never a code
+owner, so its token alone can't merge anything, even if it leaked from the agent's sandbox. The release pull request has
+no review of its own: the factory's token belongs to the repository's admin, and the ruleset lets admins bypass review
+through a pull request, never by a direct push. The controller's admin password (`TIMER_ADMIN_PASSWORD`) is the same
+account secret the bot's deployment gives the controller.
 
 **Who can put code in front of voters.** On a public repository anyone can open a pull request, and a Ship it vote merges
 it into the bot, which runs with its secrets. So the factory shows, and takes votes on, only pull requests from the coding

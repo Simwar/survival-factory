@@ -404,7 +404,9 @@ function renderTrain(t) {
   el.hidden = false;
   const list = t.queued.map((n) => `#${n}`).join(", ");
   const name = isChristmas() ? "Santa's sleigh" : "Release train";
-  el.innerHTML = `<b>${name}</b>: ${list} ${t.queued.length === 1 ? "ships" : "ship together"} ${esc(t.departs)}.${me?.admin ? ' <button type="button" data-ship-now>Ship now</button>' : ""}`;
+  // GitHub's answer when the last try failed: for admins, who can fix the repository's settings.
+  const refused = me?.admin && t.last?.error && t.last.retryAt && Date.parse(t.last.retryAt) > Date.now() ? `<br><small>Last try: ${esc(t.last.error)}</small>` : "";
+  el.innerHTML = `<b>${name}</b>: ${list} ${t.queued.length === 1 ? "ships" : "ship together"} ${esc(t.departs)}.${me?.admin ? ' <button type="button" data-ship-now>Ship now</button>' : ""}${refused}`;
 }
 
 function renderLine(l) {
