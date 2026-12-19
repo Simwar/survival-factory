@@ -105,6 +105,16 @@ export const sentinelRunning = () => running !== null;
 async function run(trigger: SentinelRun["trigger"], check: Check<ImprovementState>): Promise<SentinelRun> {
   const startedAt = Date.now();
   const record: SentinelRun = { at: new Date().toISOString(), trigger, status: "failed", summary: "", traces: 0, findings: 0, filed: [], notes: [], model: llm?.model, durationMs: 0 };
+  // While the list is full a scheduled run can't file anything, and each one costs about $0.50 of model calls:
+  // wait until votes make room. An admin's run still goes.
+  if (trigger === "schedule") {
+    const waiting = await board(true).then((b) => b.value?.findings.length ?? 0).catch(() => 0);
+    if (waiting >= MAX_OPEN_FINDINGS) {
+      record.status = "skipped";
+      record.summary = `${waiting} findings are waiting for a vote (the limit is ${MAX_OPEN_FINDINGS}), so the sentinel waits until votes make room.`;
+      return save(record, startedAt);
+    }
+  }
   const root = tracer.startTrace("sentinel improvement", { "astro.agent.name": "survival-factory", "session.id": `sentinel-${BOT_ID}` });
   try {
     if (!sentinelEnabled()) throw new Error("The sentinel needs BOT_DEPLOYMENT_ID, GITHUB_TOKEN and the machine app's secret");
@@ -168,10 +178,15 @@ async function run(trigger: SentinelRun["trigger"], check: Check<ImprovementStat
     root.error(err);
     console.error(`[sentinel] run failed: ${record.error}`);
   } finally {
-    record.durationMs = Date.now() - startedAt;
     root.output({ status: record.status, summary: record.summary, filed: record.filed.length }).end();
     void tracer.flush();
   }
+  return save(record, startedAt);
+}
+
+/** Keep the run in the last 20, and log it. */
+async function save(record: SentinelRun, startedAt: number): Promise<SentinelRun> {
+  record.durationMs = Date.now() - startedAt;
   const runs = (await db.getJSON<SentinelRun[]>(RUNS)) ?? [];
   await db.setJSON(RUNS, [record, ...runs].slice(0, 20));
   const u = record.usage;

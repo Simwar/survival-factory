@@ -173,7 +173,15 @@ test("no new findings while the limit already waits for a vote; the run says why
   await runSentinel("schedule"); // 2 waiting, limit 3: files 1
   expect(issues.length).toBe(3);
   nextFindings = [finding(23)];
-  const run = await runSentinel("schedule"); // 3 waiting: none
+  // 3 waiting: a scheduled run doesn't even call the model, since it couldn't file anything.
+  const before = checkRuns;
+  const skipped = await runSentinel("schedule");
+  expect(checkRuns).toBe(before);
+  expect(skipped).toMatchObject({ status: "skipped", filed: [] });
+  expect(skipped.summary).toBe("3 findings are waiting for a vote (the limit is 3), so the sentinel waits until votes make room.");
+  // An admin's run still goes, and says why it filed nothing.
+  const run = await runSentinel("admin");
+  expect(checkRuns).toBe(before + 1);
   expect(run.filed).toEqual([]);
   expect(issues.length).toBe(3);
   expect(run.notes[0]).toContain("3 findings are waiting for a vote and the limit is 3, so none of the 1 new ones were filed");
