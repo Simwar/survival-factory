@@ -11,7 +11,7 @@ import type { Check, SentinelFinding } from "./vendor/shared/check.ts";
 import { llmConfigFromEnv } from "./vendor/shared/llm.ts";
 import { tracerFromEnv } from "./vendor/shared/telemetry.ts";
 
-export const INTERVAL_MIN = Number(process.env.SENTINEL_INTERVAL_MIN || 15);
+export const INTERVAL_MIN = Number(process.env.SENTINEL_INTERVAL_MIN || 60);
 const LOOKBACK_HOURS = Number(process.env.SENTINEL_LOOKBACK_HOURS || 6);
 const MAX_NEW_ISSUES = Number(process.env.SENTINEL_MAX_NEW_ISSUES || 3);
 // No new findings while this many wait for a vote: voters see a short list, and what keeps happening is filed

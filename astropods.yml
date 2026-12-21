@@ -60,9 +60,9 @@ agent:
       description: The model the sentinel analyzes the bot's traces with.
     - name: SENTINEL_INTERVAL_MIN
       datatype: number
-      default: "15"
+      default: "60"
       optional: true
-      description: Minutes between sentinel runs. A run with no new traces calls no model.
+      description: Minutes between sentinel runs. Each run with new traces costs about $0.50 of model calls. A run with no new traces calls no model.
     - name: SENTINEL_LOOKBACK_HOURS
       datatype: number
       default: "6"

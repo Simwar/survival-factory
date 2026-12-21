@@ -36,7 +36,7 @@ const STEPS = [
   {
     icon: "sentinel",
     title: "The sentinel files findings",
-    text: "Every 15 minutes the sentinel reads the new traces, groups failures into issues it tracks across runs, and writes a fix prompt for each. A new issue becomes a GitHub issue.",
+    text: "Every hour the sentinel reads the new traces, groups failures into issues it tracks across runs, and writes a fix prompt for each. A new issue becomes a GitHub issue.",
     feature: "A machine app reads the bot's traces through the Astropods API",
     metric: (d) => {
       const r = d.sentinel?.runs?.[0];

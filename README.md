@@ -14,7 +14,7 @@ The factory shows all of it in one place, and lets people vote on what gets fixe
 
 ## The sentinel
 
-Every `SENTINEL_INTERVAL_MIN` minutes (15 by default) the factory runs the `improvement` check of
+Every `SENTINEL_INTERVAL_MIN` minutes (60 by default) the factory runs the `improvement` check of
 [Simwar/sentinel](https://github.com/Simwar/sentinel), vendored in `src/sentinel/vendor/`, on the bot's traces since the
 last run. The check flags failing traces, groups them into issues, tracks each issue across runs in a ledger (kept in
 Redis), and proposes a fix with a prompt for a coding agent. A run with no new traces calls no model.

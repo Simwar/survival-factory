@@ -10,6 +10,6 @@ environments:
       FACTORY_URL: https://survival-factory-af3184c19589c944.agents.astropods.ai
       # The account's AI Gateway refuses calls (budget 0.01 USD), so the sentinel calls Anthropic directly.
       ANTHROPIC_API_KEY: { ref: ANTHROPIC_KEY }
-      SENTINEL_INTERVAL_MIN: "15"
+      SENTINEL_INTERVAL_MIN: "60" # a run costs about $0.50 of model calls; hourly keeps it well under the bot's own play
       # The survival controller's admin password: the same secret the bot's deployment gives the controller.
       TIMER_ADMIN_PASSWORD: { ref: SURVIVAL_ADMIN_PASSWORD }
