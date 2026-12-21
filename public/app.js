@@ -553,7 +553,11 @@ function renderPredict(p) {
   el.hidden = !p?.episode;
   if (!p?.episode) return;
   const who = isChristmas() ? "Santa" : "the bot";
-  $("predict-q").textContent = p.open ? `How long will ${who} last in episode ${p.episode}?` : `Episode ${p.episode} is under way: predictions are locked.`;
+  // Two minutes into an episode its predictions lock and the next one opens.
+  const ask = p.underWay
+    ? `Episode ${p.underWay.episode} is under way. How long will ${who} last in the next one, episode ${p.episode}?`
+    : `How long will ${who} last in episode ${p.episode}?`;
+  $("predict-q").textContent = p.open ? ask : `Episode ${p.episode} is under way: predictions are locked.`;
   $("predict-lock").textContent = p.open && p.locksInSec != null ? `locks ${p.locksInSec > 60 ? "two minutes into the episode" : `in ${p.locksInSec}s`}` : "";
   const total = p.buckets.reduce((n, b) => n + b.count, 0) || 1;
   $("predict-options").innerHTML = p.buckets
@@ -564,11 +568,14 @@ function renderPredict(p) {
     .join("");
   const last = p.last;
   const label = (k) => p.buckets.find((b) => b.key === k)?.label ?? "";
-  $("predict-last").textContent = last
-    ? last.bucket
-      ? `Episode ${last.episode}: ${label(last.bucket).toLowerCase()} (${clockText(last.survivedTicks)}). ${last.winners} of ${last.players} got it right.`
-      : `Episode ${last.episode} didn't count: it stalled or was cut short.`
-    : "";
+  const yours = p.underWay?.mine ? `Your pick for episode ${p.underWay.episode}: ${label(p.underWay.mine).toLowerCase()}. ` : "";
+  $("predict-last").textContent =
+    yours +
+    (last
+      ? last.bucket
+        ? `Episode ${last.episode}: ${label(last.bucket).toLowerCase()} (${clockText(last.survivedTicks)}). ${last.winners} of ${last.players} got it right.`
+        : `Episode ${last.episode} didn't count: it stalled or was cut short.`
+      : "");
   $("leaders").innerHTML = p.top.length
     ? p.top.map((t, i) => `<li class="${t.me ? "me" : ""}"><span class="rank">${i + 1}</span><span>${esc(t.elf)}</span><b>${t.points}</b></li>`).join("")
     : '<li class="muted">No points yet: make the first prediction.</li>';

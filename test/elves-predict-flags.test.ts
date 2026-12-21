@@ -71,16 +71,31 @@ test("an episode's result falls in one range, and points reward the right and ne
   expect([pointsFor("5to10", "5to10"), pointsFor("lt5", "5to10"), pointsFor("10to20", "5to10"), pointsFor("all", "5to10")]).toEqual([10, 3, 3, 0]);
 });
 
-test("predictions lock two minutes into an episode; between episodes they go to the next one", async () => {
+test("predictions lock two minutes into an episode, and the next one opens right away", async () => {
   await predict(person(1), 5, "5to10"); // 600 ticks in: open
+  expect((await predictionStatus(person(1))).underWay).toBeNull();
   world.elapsedTicks = 3000;
   fresh();
   await expect(predict(person(2), 5, "lt5")).rejects.toMatchObject({ status: 409 });
+  // While episode 5 is played, episode 6 is open; your pick for 5 still shows.
+  await predict(person(2), 6, "lt5");
+  const s = await predictionStatus(person(1));
+  expect(s).toMatchObject({ episode: 6, open: true, underWay: { episode: 5, mine: "5to10" } });
+  expect((await predictionStatus(person(3))).underWay).toEqual({ episode: 5, mine: null });
+  expect((await predictionStatus(null)).underWay).toEqual({ episode: 5, mine: null });
   world.state = "ended"; // the timer still reports episode 5, whose result is known
   fresh();
   await expect(predict(person(2), 5, "lt5")).rejects.toMatchObject({ status: 409 });
-  await predict(person(2), 6, "lt5");
+  await predict(person(3), 6, "all");
+  expect((await predictionStatus(person(2))).buckets.filter((b) => b.count)).toMatchObject([
+    { key: "lt5", count: 1 },
+    { key: "all", count: 1 },
+  ]);
   await expect(predict(person(3), 6, "nonsense")).rejects.toMatchObject({ status: 400 });
+  // Episode 6 starts: picks made while 5 was played still count, and 6 stays open for its first two minutes.
+  Object.assign(world, { state: "running", episodeId: 6, elapsedTicks: 200 });
+  fresh();
+  expect(await predictionStatus(person(2))).toMatchObject({ episode: 6, open: true, mine: "lt5", underWay: null });
 });
 
 test("a finished episode scores its predictions once, and the leaderboard shows elf names only", async () => {

@@ -1,6 +1,7 @@
 // Predictions: "How long will Santa last?" Each person picks one of five ranges for an episode, before it
-// starts or in its first two minutes of play. When it ends, the right range earns 10 points and a neighbouring
-// one 3. Stalled and aborted episodes don't count. Fixed choices only: nothing anyone types is shown.
+// starts or in its first two minutes of play. Once the episode being played locks, the next one opens, so there
+// is always one to predict. When an episode ends, the right range earns 10 points and a neighbouring one 3.
+// Stalled and aborted episodes don't count. Fixed choices only: nothing anyone types is shown.
 import { timerResults, timerState, type EpisodeResult } from "./bot";
 import { elfName } from "./elves";
 import type { Viewer } from "./identity";
@@ -35,15 +36,18 @@ export function pointsFor(guess: Bucket, actual: Bucket): number {
   return i === j ? EXACT : Math.abs(i - j) === 1 ? NEAR : 0;
 }
 
-/** The episode people can predict now, or why not. */
-async function openEpisode(): Promise<{ episode: number; open: boolean; locksInTicks?: number }> {
+/** The episode people can predict now, and the one being played if its predictions are already locked. */
+async function openEpisode(): Promise<{ episode: number; open: boolean; locksInTicks?: number; underWay?: number }> {
   const t = (await timerState()).value;
   if (!t) return { episode: 0, open: false };
   // Just after an episode ends the timer still reports it (its result is known): predict the next one. While the
   // world resets it already reports the next one.
   if (t.state === "ended") return { episode: t.episodeId + 1, open: true, locksInTicks: LOCK_TICKS };
   if (t.state !== "running") return { episode: t.episodeId, open: true, locksInTicks: LOCK_TICKS };
-  return { episode: t.episodeId, open: t.elapsedTicks < LOCK_TICKS, locksInTicks: Math.max(0, LOCK_TICKS - t.elapsedTicks) };
+  if (t.elapsedTicks < LOCK_TICKS) return { episode: t.episodeId, open: true, locksInTicks: LOCK_TICKS - t.elapsedTicks };
+  // Two minutes in, the episode being played locks and the next one opens. The controller numbers episodes one
+  // after another, so the next one is this one plus 1.
+  return { episode: t.episodeId + 1, open: true, locksInTicks: LOCK_TICKS, underWay: t.episodeId };
 }
 
 export class PredictError extends Error {
@@ -100,9 +104,15 @@ export async function predictionStatus(who: Viewer | null) {
   }
   const top = await db.ztop(SCORES, 5);
   const mine = who ? await db.zstanding(SCORES, who.id) : null;
+  // Your pick for the episode being played, so it doesn't seem lost once the next one opens.
+  const underWay =
+    open.underWay != null
+      ? { episode: open.underWay, mine: who ? (((await db.hgetall(`pred:${open.underWay}`))[who.id] as Bucket | undefined) ?? null) : null }
+      : null;
   return {
     episode: open.episode,
     open: open.open,
+    underWay,
     locksInSec: open.locksInTicks != null ? Math.round(open.locksInTicks / 20) : null,
     buckets: BUCKETS.map((b) => ({ key: b.key, label: b.label, count: counts[b.key] })),
     mine: who ? ((guesses[who.id] as Bucket | undefined) ?? null) : null,
