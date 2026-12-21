@@ -27,6 +27,7 @@ const FILED = "sentinel:filed"; // fingerprint -> issue number
 const llm = llmConfigFromEnv({
   ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
   LLM_MODEL: process.env.SENTINEL_MODEL || "claude-opus-5-5",
+  MODEL_VIA: process.env.MODEL_VIA,
   ASTRO_GATEWAY_URL: process.env.ASTRO_GATEWAY_URL,
   ASTRO_GATEWAY_API_KEY: process.env.ASTRO_GATEWAY_API_KEY,
   MODEL_DEFAULT: process.env.MODEL_DEFAULT,

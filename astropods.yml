@@ -65,7 +65,12 @@ agent:
       datatype: string
       secret: true
       optional: true
-      description: Anthropic API key for the sentinel's model calls, instead of the AI Gateway. Leave it unset to use the gateway.
+      description: Anthropic API key for the sentinel's model calls when the deployment has no AI Gateway, or with MODEL_VIA=anthropic.
+    - name: MODEL_VIA
+      datatype: string
+      default: gateway
+      optional: true
+      description: gateway (the default) calls the model through the AI Gateway; anthropic calls Anthropic directly with ANTHROPIC_API_KEY.
     - name: SENTINEL_MODEL
       datatype: string
       default: claude-opus-5-5

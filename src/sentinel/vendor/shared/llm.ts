@@ -13,16 +13,17 @@ export interface LlmConfig {
 const CALL_TIMEOUT_MS = 180_000;
 
 /**
- * The AI Gateway's OpenAI-compatible API, as injected by a `provider: gateway`
- * model entry. LLM_* variables override it for local development.
- * (Survival factory) ANTHROPIC_API_KEY, when no LLM_BASE_URL is set, calls Anthropic directly instead.
+ * LLM_* variables (an OpenAI-compatible API) are for local development.
+ * (Survival factory) Otherwise the AI Gateway, as injected by a `provider: gateway` model entry, whenever the
+ * deployment has one. ANTHROPIC_API_KEY calls Anthropic directly when there is no gateway, or with
+ * MODEL_VIA=anthropic: a redeploy keeps variables the deploy file no longer names, so a key left over from an
+ * earlier deploy must not win over the gateway.
  */
 export function llmConfigFromEnv(env: Record<string, string | undefined> = process.env): LlmConfig | null {
-  if (!env.LLM_BASE_URL && env.ANTHROPIC_API_KEY) {
-    return { provider: "anthropic", baseUrl: "", apiKey: env.ANTHROPIC_API_KEY, model: env.LLM_MODEL ?? "claude-opus-5-5" };
-  }
-  // (Survival factory) Otherwise the AI Gateway's Anthropic-native endpoint, with the same SDK: current Claude
-  // models reject the OpenAI-compatible path's temperature. The gateway names Claude models "bedrock/<model>".
+  const direct = env.ANTHROPIC_API_KEY && !env.LLM_BASE_URL ? { provider: "anthropic" as const, baseUrl: "", apiKey: env.ANTHROPIC_API_KEY, model: env.LLM_MODEL ?? "claude-opus-5-5" } : null;
+  if (direct && env.MODEL_VIA === "anthropic") return direct;
+  // (Survival factory) The AI Gateway's Anthropic-native endpoint, with the same SDK: current Claude models reject
+  // the OpenAI-compatible path's temperature. The gateway names Claude models "bedrock/<model>".
   if (!env.LLM_BASE_URL && env.ASTRO_GATEWAY_URL && env.ASTRO_GATEWAY_API_KEY) {
     const model = env.LLM_MODEL ?? env.MODEL_DEFAULT ?? "claude-opus-5-5";
     return {
@@ -32,6 +33,7 @@ export function llmConfigFromEnv(env: Record<string, string | undefined> = proce
       model: model.startsWith("bedrock/") ? model : `bedrock/${model}`,
     };
   }
+  if (direct) return direct;
   const gateway = env.ASTRO_GATEWAY_URL ? `${env.ASTRO_GATEWAY_URL.replace(/\/+$/, "")}/v1` : undefined;
   const baseUrl = env.LLM_BASE_URL ?? gateway;
   const apiKey = env.LLM_API_KEY ?? env.ASTRO_GATEWAY_API_KEY;
