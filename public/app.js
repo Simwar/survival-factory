@@ -1,5 +1,6 @@
 import { initHow, updateHow } from "/how.js";
 import { applySeason, isChristmas } from "/season.js";
+import { nextAnchor, ticksAt, TICKS_PER_SEC } from "/clock.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,7 +16,6 @@ addEventListener("hashchange", showTab);
 showTab();
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const TICKS_PER_SEC = 20;
 const TICKS_PER_DAY = 24000;
 
 const clockText = (ticks) => {
@@ -95,12 +95,12 @@ async function postJSON(path, body) {
 
 // ---- The live timer -------------------------------------------------------------------------------------
 
-let live = null; // { timer, fetchedAt }
+let live = null; // { timer, anchor }: the last reading, and where the clock counts from (clock.js)
 
 async function pollLive() {
   try {
     const { timer, game, watching } = await getJSON("/api/live");
-    if (timer) live = { timer, fetchedAt: Date.now() };
+    if (timer) live = { timer, anchor: nextAnchor(live?.anchor, timer, Date.now()) };
     renderWatching(watching);
     $("flag").hidden = !(me && timer?.state === "running");
     updateHow({ timer });
@@ -167,8 +167,8 @@ function renderGame(game, timer) {
 function drawClock() {
   if (!live) return;
   const t = live.timer;
-  // Between polls, a running episode advances 20 ticks a second.
-  const ticks = t.state === "running" ? Math.min(t.maxTicks, t.elapsedTicks + ((Date.now() - live.fetchedAt) / 1000) * TICKS_PER_SEC) : t.elapsedTicks;
+  // Between polls, a running episode advances 20 ticks a second, and never goes back for an old reading.
+  const ticks = ticksAt(live.anchor, Date.now(), t.maxTicks);
   const pill = $("ep-state");
   pill.textContent = t.state;
   pill.className = `pill ${t.state}`;

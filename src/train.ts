@@ -100,7 +100,8 @@ async function leave(trigger: Departure["trigger"], afterEpisode?: number): Prom
   for (const n of q) {
     const p = await gh<PullHead>("GET", `/repos/${REPO}/pulls/${n}`).catch(() => null);
     if (!p || p.state !== "open") {
-      await dequeue([n]);
+      if (p) await leftByHand(p);
+      else await dequeue([n]);
       continue;
     }
     const newer = (await board(true)).value?.superseded.find((x) => x.number === n);
@@ -256,8 +257,34 @@ async function markedMerged(number: number): Promise<boolean> {
   return false;
 }
 
+/** A queued pull request merged or closed on GitHub: off the train, and its card says what happened. */
+async function leftByHand(p: PullHead): Promise<void> {
+  await dequeue([p.number]);
+  const d = await db.decision(prKey(p.number));
+  if (!d || d.status !== "queued") return;
+  await db.putDecision(prKey(p.number), p.merged ? { ...d, status: "done", error: undefined } : { ...d, status: "failed", error: "It was closed on GitHub before the train left." });
+  console.log(`[train] #${p.number} was ${p.merged ? "merged" : "closed"} on GitHub: off the train`);
+}
+
+/**
+ * Drop what was merged or closed on GitHub since it passed, so the train stops listing it at once instead of
+ * when it next leaves. The board (refreshed every minute) says what is still open; GitHub confirms the rest.
+ */
+async function dropLeftByHand(): Promise<void> {
+  const b = (await board()).value;
+  if (!b) return;
+  const open = new Set([...b.pulls, ...b.drafts].map((p) => p.number));
+  for (const n of await queued()) {
+    if (open.has(n)) continue;
+    const p = await gh<PullHead>("GET", `/repos/${REPO}/pulls/${n}`).catch(() => null);
+    if (p && p.state !== "open") await leftByHand(p);
+  }
+}
+
 /** One check: leave if there is a queue and the timer is between episodes. Every 10 seconds in production. */
 export async function trainTick(): Promise<Departure | null> {
+  if (!(await queued()).length) return null;
+  await dropLeftByHand();
   if (!(await queued()).length) return null;
   const hold = await db.getJSON<string>(HOLD);
   if (hold && Date.parse(hold) > Date.now()) return null; // GitHub refused the last try; an admin can still ship now

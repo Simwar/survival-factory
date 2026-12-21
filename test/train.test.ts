@@ -180,6 +180,22 @@ test("while an episode runs the train waits; when it ends, the queue ships as on
   expect(b2.merged.map((p) => p.number)).toEqual(expect.arrayContaining([a, b]));
 });
 
+test("a pull request merged or closed on GitHub leaves the train at the next check, while the episode runs", async () => {
+  const a = await passedPull();
+  const b = await passedPull();
+  const c = await passedPull();
+  expect(await trainTick()).toBeNull();
+  Object.assign(gh.pulls.get(a)!, { merged: true, state: "closed" }); // an admin merged it by hand
+  Object.assign(gh.pulls.get(b)!, { state: "closed" }); // and closed this one
+  fresh(); // the board's next refresh
+  expect(await trainTick()).toBeNull(); // the episode still runs: nothing leaves
+  expect(await queued()).toEqual([c]);
+  expect((await store.db.decision(`pr:${a}`))?.status).toBe("done");
+  expect(await store.db.decision(`pr:${b}`)).toMatchObject({ status: "failed", error: "It was closed on GitHub before the train left." });
+  expect((await store.db.decision(`pr:${c}`))?.status).toBe("queued");
+  expect(gh.mainUpdates).toBe(0);
+});
+
 test("the train's release pull request is never up for a vote, nor counted as an outsider's", async () => {
   gh.pulls.set(990, { number: 990, title: "Release: #1", state: "open", merged: false, body: "", ref: "factory/release-1-abc", byOwner: true });
   const b = (await board(true)).value!;
