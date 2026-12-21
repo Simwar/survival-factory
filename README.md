@@ -26,7 +26,9 @@ runs are skipped meanwhile, since they couldn't file anything and each costs abo
 resolves an issue, the sentinel says so once on its GitHub issue. Admins can run it now from the page.
 
 The model is `SENTINEL_MODEL` (Claude Opus 5.5 by default), called through the Astro AI Gateway's Anthropic endpoint with
-the official SDK, or directly with `ANTHROPIC_API_KEY` when one is set. At boot the factory makes one tiny call and logs
+the official SDK whenever the deployment has the gateway, or directly with `ANTHROPIC_API_KEY` when it doesn't (or with
+`MODEL_VIA=anthropic`). A redeploy keeps variables the deploy file no longer names, so a key left on the deployment never
+wins over the gateway. At boot the factory makes one tiny call and logs
 whether the model answered. The sentinel's own spans go to the factory's traces in Astropods.
 
 ## How it reads the bot
