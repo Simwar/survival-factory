@@ -25,8 +25,9 @@ marker, so it is filed once even if Redis is lost. At most `SENTINEL_MAX_NEW_ISS
 runs are skipped meanwhile, since they couldn't file anything and each costs about $0.50 of model calls. When the ledger
 resolves an issue, the sentinel says so once on its GitHub issue. Admins can run it now from the page.
 
-The model is `SENTINEL_MODEL` (Claude Opus 5.5 by default), called with `ANTHROPIC_API_KEY` through the official SDK, or
-the AI Gateway when no key is set. The sentinel's own spans go to the factory's traces in Astropods.
+The model is `SENTINEL_MODEL` (Claude Opus 5.5 by default), called through the Astro AI Gateway's Anthropic endpoint with
+the official SDK, or directly with `ANTHROPIC_API_KEY` when one is set. At boot the factory makes one tiny call and logs
+whether the model answered. The sentinel's own spans go to the factory's traces in Astropods.
 
 ## How it reads the bot
 

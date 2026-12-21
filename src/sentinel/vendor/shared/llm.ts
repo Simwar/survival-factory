@@ -21,6 +21,17 @@ export function llmConfigFromEnv(env: Record<string, string | undefined> = proce
   if (!env.LLM_BASE_URL && env.ANTHROPIC_API_KEY) {
     return { provider: "anthropic", baseUrl: "", apiKey: env.ANTHROPIC_API_KEY, model: env.LLM_MODEL ?? "claude-opus-5-5" };
   }
+  // (Survival factory) Otherwise the AI Gateway's Anthropic-native endpoint, with the same SDK: current Claude
+  // models reject the OpenAI-compatible path's temperature. The gateway names Claude models "bedrock/<model>".
+  if (!env.LLM_BASE_URL && env.ASTRO_GATEWAY_URL && env.ASTRO_GATEWAY_API_KEY) {
+    const model = env.LLM_MODEL ?? env.MODEL_DEFAULT ?? "claude-opus-5-5";
+    return {
+      provider: "anthropic",
+      baseUrl: `${env.ASTRO_GATEWAY_URL.replace(/\/+$/, "")}/anthropic`,
+      apiKey: env.ASTRO_GATEWAY_API_KEY,
+      model: model.startsWith("bedrock/") ? model : `bedrock/${model}`,
+    };
+  }
   const gateway = env.ASTRO_GATEWAY_URL ? `${env.ASTRO_GATEWAY_URL.replace(/\/+$/, "")}/v1` : undefined;
   const baseUrl = env.LLM_BASE_URL ?? gateway;
   const apiKey = env.LLM_API_KEY ?? env.ASTRO_GATEWAY_API_KEY;
@@ -153,7 +164,7 @@ async function completeAnthropic(
   step?: string,
 ): Promise<string> {
   let client = anthropicClients.get(cfg.apiKey);
-  if (!client) anthropicClients.set(cfg.apiKey, (client = new Anthropic({ apiKey: cfg.apiKey, timeout: CALL_TIMEOUT_MS })));
+  if (!client) anthropicClients.set(cfg.apiKey, (client = new Anthropic({ apiKey: cfg.apiKey, timeout: CALL_TIMEOUT_MS, ...(cfg.baseUrl ? { baseURL: cfg.baseUrl } : {}) })));
   const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
   const turns = messages
     .filter((m) => m.role !== "system")

@@ -65,7 +65,7 @@ agent:
       datatype: string
       secret: true
       optional: true
-      description: Anthropic API key for the sentinel's model calls. Without it the sentinel uses the AI Gateway, if the deployment has one.
+      description: Anthropic API key for the sentinel's model calls, instead of the AI Gateway. Leave it unset to use the gateway.
     - name: SENTINEL_MODEL
       datatype: string
       default: claude-opus-5-5
@@ -110,3 +110,9 @@ knowledge:
   state:
     provider: redis
 
+# The Astro AI Gateway: no provider key. Injects ASTRO_GATEWAY_URL, ASTRO_GATEWAY_API_KEY and MODEL_DEFAULT. The
+# sentinel calls the gateway's Anthropic-native endpoint (/anthropic) with SENTINEL_MODEL.
+models:
+  default:
+    provider: gateway
+    models: [claude-opus-5-5, claude-sonnet-5-5, claude-opus-4-8]
