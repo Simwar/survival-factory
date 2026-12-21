@@ -7,6 +7,10 @@ environments:
       ASTRO_CLIENT_SECRET: { ref: FACTORY_CLIENT_SECRET }
       GITHUB_TOKEN: { ref: FACTORY_GITHUB_TOKEN }
       ADMIN_EMAILS: { ref: FACTORY_ADMIN_EMAILS }
+      # The platform's load balancer: only its sign-in tokens count (README, "Votes").
+      ALB_SIGNER: { ref: FACTORY_ALB_SIGNER }
+      # Change it to start afresh (README, "A fresh start").
+      FACTORY_RESET_ID: launch-2026-12-21
       FACTORY_URL: https://survival-factory-af3184c19589c944.agents.astropods.ai
       # The account's AI Gateway refuses calls (budget 0.01 USD), so the sentinel calls Anthropic directly.
       ANTHROPIC_API_KEY: { ref: ANTHROPIC_KEY }

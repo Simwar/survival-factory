@@ -8,6 +8,9 @@ import { departure, enqueue, trainStatus } from "./train";
 
 export type Kind = Item["kind"];
 const key = (kind: Kind, number: number) => `${kind}:${number}`;
+const shaKey = (number: number) => `votesha:pr:${number}`;
+const VOTES_PER_MINUTE = 20;
+const REFETCH_MS = 30_000;
 const FACTORY_URL = process.env.FACTORY_URL?.replace(/\/+$/, "");
 const factory = FACTORY_URL ? `the [Survival Factory](${FACTORY_URL})` : "the Survival Factory";
 
@@ -49,7 +52,12 @@ async function quorum() {
 export async function line(viewer: Viewer | null) {
   const [b, q] = await Promise.all([board(), quorum()]);
   const withTally = (items: Item[] = []) =>
-    Promise.all(items.map(async (i) => ({ ...i, tally: await tallyOf(i.kind, i.number, viewer, q.needed) })));
+    Promise.all(
+      items.map(async (i) => {
+        await freshVotes(i);
+        return { ...i, tally: await tallyOf(i.kind, i.number, viewer, q.needed) };
+      }),
+    );
   const v = b.value;
   return {
     findings: await withTally(v?.findings),
@@ -66,17 +74,45 @@ export async function line(viewer: Viewer | null) {
   };
 }
 
-/** The open finding or pull request, refetching once if the cached board does not have it yet. */
+let lastRefetch = 0;
+
+/**
+ * The open finding or pull request. When the cached board doesn't have it, the board is reloaded, at most once
+ * every 30 seconds whoever asks: a vote on a made-up number must not spend the GitHub token's hourly quota.
+ */
 async function openItem(kind: Kind, number: number): Promise<Item> {
   const find = (b?: Board) => (kind === "finding" ? b?.findings : b?.pulls)?.find((i) => i.number === number);
   let item = find((await board()).value);
-  if (!item) item = find((await board(true)).value);
+  if (!item && Date.now() - lastRefetch >= REFETCH_MS) {
+    lastRefetch = Date.now();
+    item = find((await board(true)).value);
+  }
   if (!item) throw new LineError(kind === "finding" ? `#${number} is not an open finding waiting for a vote` : `#${number} is not an open pull request ready for a vote`, 404);
   return item;
 }
 
+/**
+ * A Ship it vote approves one commit. When a pull request gets new commits before it is decided, its votes
+ * start again; after it passed, the train checks the commit (src/train.ts).
+ */
+async function freshVotes(item: Item): Promise<void> {
+  if (item.kind !== "pr") return;
+  const head = item.headSha ?? "";
+  const seen = await db.getJSON<string>(shaKey(item.number));
+  if (seen === head) return;
+  if (seen !== null) {
+    const d = await db.decision(key("pr", item.number));
+    if (d && d.status !== "failed") return;
+    await db.del(`votes:${key("pr", item.number)}`);
+    console.log(`[line] #${item.number} has new commits (${head.slice(0, 7)}): its votes start again`);
+  }
+  await db.setJSON(shaKey(item.number), head);
+}
+
 export async function vote(viewer: Viewer, kind: Kind, number: number, choice: Vote | null): Promise<Tally> {
+  if ((await db.bump(`limit:vote:${viewer.id}`, 60)) > VOTES_PER_MINUTE) throw new LineError("That's a lot of votes in a minute: wait a moment and try again", 429);
   const item = await openItem(kind, number);
+  await freshVotes(item);
   const existing = await db.decision(key(kind, number));
   if (existing && existing.status !== "failed") throw new LineError("This one is already decided", 409);
   await db.setVote(key(kind, number), viewer.id, choice);
@@ -87,6 +123,7 @@ export async function vote(viewer: Viewer, kind: Kind, number: number, choice: V
 
 /** Pass the item if its votes reach the threshold now. */
 async function evaluate(item: Item): Promise<void> {
+  await freshVotes(item);
   const q = await quorum();
   const t = await tallyOf(item.kind, item.number, null, q.needed);
   if (t.decision || !passes(t.yes, t.no, q.needed)) return;
@@ -99,7 +136,8 @@ export async function overrule(admin: Viewer, kind: Kind, number: number, outcom
   const item = await openItem(kind, number);
   const q = await quorum();
   const t = await tallyOf(kind, number, null, q.needed);
-  return decide(item, { outcome, by: "admin", actor: admin.name ?? admin.email, yes: t.yes, no: t.no, threshold: q.needed, active: q.active }, true);
+  // Which admin it was goes to the audit trace (src/server.ts), not to the page everyone sees.
+  return decide(item, { outcome, by: "admin", yes: t.yes, no: t.no, threshold: q.needed, active: q.active }, true);
 }
 
 async function decide(item: Item, d: Omit<Decision, "at" | "status">, retry = false): Promise<Decision> {
@@ -127,7 +165,9 @@ async function decide(item: Item, d: Omit<Decision, "at" | "status">, retry = fa
 
 function why(d: Decision): string {
   if (d.by === "admin") return "by an admin";
-  return `by ${d.yes} yes to ${d.no} no. It needed ${d.threshold} yes: half of the ${d.active} ${d.active === 1 ? "person" : "people"} active in the last ${ACTIVE_DAYS} days`;
+  const people = `${d.active} ${d.active === 1 ? "person" : "people"} active in the last ${ACTIVE_DAYS} days`;
+  if (d.threshold > Math.floor(d.active / 2)) return `by ${d.yes} yes to ${d.no} no. It needed ${d.threshold} yes, the minimum (${people})`;
+  return `by ${d.yes} yes to ${d.no} no. It needed ${d.threshold} yes: half of the ${people}`;
 }
 
 async function act(item: Item, d: Decision): Promise<Decision["status"]> {

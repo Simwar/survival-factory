@@ -40,8 +40,10 @@ The factory and the bot are separate Astropods deployments in the same account.
 ## Votes
 
 Any signed-in Astropods user can vote, once per proposal, and change or take back their vote until it is decided. A proposal
-passes with half the people seen in the last 7 days, rounded down and at least one, and more yes than no: with 5 active
-people it needs 2. Open proposals are checked again every 5 minutes, because the threshold moves as people come and go.
+passes with half the people seen in the last 7 days, rounded down, and more yes than no: with 10 active people it needs 5.
+It never needs fewer than 2 (`MIN_YES_VOTES`), so one account alone can't pass anything, however few people are around.
+Open proposals are checked again every 5 minutes, because the threshold moves as people come and go. One person can vote
+20 times a minute at most.
 
 | | Passes | Admin rejects |
 |---|---|---|
@@ -53,7 +55,10 @@ every pull request that passed ships together as one push to the default branch:
 `factory/release-…` branch, opens one release pull request from it, and merges that with a merge commit. So the bot gets
 one new build and one redeploy (with the repository connected to its blueprint), and no survival run is cut short. A pull
 request that conflicts is taken off the train and told why. If GitHub refuses the release, nothing ships, admins see
-GitHub's answer on the train, and it tries again 15 minutes later (`TRAIN_RETRY_MIN`). It waits while the bot is paused,
+GitHub's answer on the train, and it tries again 15 minutes later (`TRAIN_RETRY_MIN`), then 30, 60 and so on up to 6 hours
+while GitHub keeps refusing. Only the train writes to its staging branch: each merge must sit on the one before and bring
+exactly the voted commit, and the release merges exactly the last of them, so a commit someone else pushed there stops the
+departure instead of shipping unvoted. It waits while the bot is paused,
 since a paused deployment can't be redeployed. Admins can ship at once (`src/train.ts`).
 
 **The bot repository's main branch** takes changes only through pull requests, with a code owner's review
@@ -66,10 +71,13 @@ account secret the bot's deployment gives the controller.
 **Who can put code in front of voters.** On a public repository anyone can open a pull request, and a Ship it vote merges
 it into the bot, which runs with its secrets. So the factory shows, and takes votes on, only pull requests from the coding
 agent's GitHub App (`TRUSTED_PR_AUTHORS`) and from the repository's maintainers (owner, members, collaborators). Others are
-left out, with a count. A vote approves one commit: if new commits arrive before the train leaves, the pull request comes
-off the train and its votes reset. Findings need no such check: only collaborators can label issues.
+left out, with a count. A vote approves one commit: if new commits arrive before the vote is decided, its votes start
+again; if they arrive after it passed, the pull request comes off the train and its votes reset. A decision that recorded
+no commit ships nothing. On an approved finding the page links only the bot repository's own pull requests from those same
+trusted authors. Findings need no such check: only collaborators can label issues.
 
-Admins (`ADMIN_EMAILS`) can pass or reject anything.
+Admins (`ADMIN_EMAILS`) can pass or reject anything. The page says an admin decided, never which one; the audit trace
+records who.
 
 **Elves.** People take part without typing anything, so there is nothing to moderate:
 
@@ -91,7 +99,21 @@ called, so two votes arriving together cannot merge twice. If GitHub refuses (a 
 admin can retry. Comments give the counts, never who voted.
 
 Identity comes from the headers Astropods' load balancer adds after sign-in. `x-amzn-oidc-data` is a JWT signed by the load
-balancer, and the factory checks its signature before it counts a vote (`src/identity.ts`).
+balancer, and the factory checks its signature and expiry before it counts a vote (`src/identity.ts`). Any AWS load balancer
+can sign such a token, so the signer is pinned to the platform's (`ALB_SIGNER`; without it, the first signer seen is pinned
+until the process restarts). The page only runs the factory's own scripts (a content security policy), and numbers from
+the bot are shown as numbers only.
+
+## A fresh start
+
+To launch afresh, set `FACTORY_RESET_ID` to a new value and deploy. At boot the factory forgets everything: votes,
+decisions, people, predictions, flags, the train, the sentinel's ledger and runs. Then resume the bot: within a minute the
+factory empties the survival controller's episode results, and keeps emptying them while the bot runs. Pause the bot: the
+factory sees it paused, forgets what the run in between left, and the fresh start is complete. The controller comes back
+from a pause with no results, so the first episode after launch is episode 1. Until then the scheduled sentinel waits; from
+then on it reads only new traces. Pull requests merged before the fresh start are left off the page (`src/reset.ts`).
+Close the old findings on GitHub as not planned (without the `rejected` label) so they don't wait for votes; the sentinel
+files them again if they keep happening.
 
 ## Run it locally
 
@@ -101,7 +123,8 @@ docker run -d -p 16379:6379 redis:7-alpine   # optional; without REDIS_URL state
 PORT=8090 BOT_TIMER_URL=<timer url> BOT_VIEW_URL=<view url> DEV_USER_EMAIL=you@example.com bun src/server.ts
 ```
 
-`DEV_USER_EMAIL` stands in for sign-in. Without the machine app's credentials, signals and cost stay empty.
+`DEV_USER_EMAIL` stands in for sign-in, outside production only (`NODE_ENV=production`, which the image sets, ignores it).
+Without the machine app's credentials, signals and cost stay empty.
 
 ```sh
 bun test                                            # unit tests
@@ -115,6 +138,7 @@ bunx tsc --noEmit
 ast secrets create FACTORY_CLIENT_SECRET     # the machine app's secret
 ast secrets create FACTORY_GITHUB_TOKEN      # the fine-grained GitHub token
 ast secrets create FACTORY_ADMIN_EMAILS --plain
+ast secrets create FACTORY_ALB_SIGNER --plain  # the `signer` ARN the factory logs at first sign-in
 ast deploy --env main
 ast agent access set --name survival-factory --custom anyone   # any signed-in Astropods user
 ```

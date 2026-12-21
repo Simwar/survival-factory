@@ -1,6 +1,7 @@
 // The bot's repository on GitHub: findings are issues labeled `finding`, fixes are pull requests.
 // A fine-grained token on BOT_REPO with Issues, Pull requests and Contents (read and write).
 import { memo } from "./memo";
+import { historySince } from "./since";
 
 export const REPO = process.env.BOT_REPO || "Simwar/astro-mindcraft-ce";
 /** The release train's staging branches. Their release pull requests are the train's own, never voted on. */
@@ -22,6 +23,10 @@ export class GitHubError extends Error {
   }
 }
 
+let tokenExpires: string | null = null;
+/** When the fine-grained token expires, as GitHub reports it on each answer, or null if it never does. */
+export const tokenExpiry = () => tokenExpires;
+
 export async function gh<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = process.env.GITHUB_TOKEN;
   if (!token) throw new GitHubError("GITHUB_TOKEN is not set", 0);
@@ -37,6 +42,7 @@ export async function gh<T>(method: string, path: string, body?: unknown): Promi
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(15_000),
   });
+  tokenExpires = res.headers.get("github-authentication-token-expiration") ?? tokenExpires;
   if (!res.ok) {
     const detail = await res.json().then((j: { message?: string }) => j.message).catch(() => "");
     const needs = res.headers.get("x-accepted-github-permissions");
@@ -78,7 +84,7 @@ interface RawPull {
 const trustedAuthors = () =>
   new Set((process.env.TRUSTED_PR_AUTHORS || "survival-factory-coding-agent[bot]").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
 const MAINTAINERS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-export const trustedPull = (p: Pick<RawPull, "user" | "author_association">) =>
+export const trustedPull = (p: { user?: RawUser | null; author_association?: string }) =>
   trustedAuthors().has((p.user?.login ?? "").toLowerCase()) || MAINTAINERS.has(p.author_association ?? "");
 
 export interface Item {
@@ -155,16 +161,33 @@ function fromPull(p: RawPull): Item {
 
 interface TimelineEvent {
   event: string;
-  source?: { issue?: { number: number; title: string; html_url: string; state: string; pull_request?: { merged_at: string | null }; draft?: boolean } };
+  source?: {
+    issue?: {
+      number: number;
+      title: string;
+      html_url: string;
+      state: string;
+      pull_request?: { merged_at: string | null };
+      draft?: boolean;
+      repository_url?: string;
+      user?: RawUser | null;
+      author_association?: string;
+    };
+  };
 }
 
-/** Pull requests that reference an issue ("Fixes #12", or a mention), from the issue's timeline. */
+/**
+ * Pull requests that reference an issue ("Fixes #12", or a mention), from the issue's timeline: only the bot
+ * repository's own, opened by the coding agent or a maintainer. Anyone can mention an issue from any repository,
+ * and the page links what it lists here.
+ */
 async function linkedPulls(issue: number): Promise<NonNullable<Item["linked"]>> {
   const events = await gh<TimelineEvent[]>("GET", `/repos/${REPO}/issues/${issue}/timeline?per_page=100`);
   const seen = new Map<number, NonNullable<Item["linked"]>[number]>();
   for (const e of events) {
     const src = e.source?.issue;
     if (e.event !== "cross-referenced" || !src?.pull_request) continue;
+    if (src.repository_url?.toLowerCase() !== `${API}/repos/${REPO}`.toLowerCase() || !trustedPull(src)) continue;
     const state = src.pull_request.merged_at ? "merged" : src.state === "closed" ? "closed" : src.draft ? "draft" : "open";
     seen.set(src.number, { number: src.number, url: src.html_url, title: src.title, state });
   }
@@ -232,8 +255,9 @@ async function loadBoard(): Promise<Board> {
     drafts: trusted.filter((p) => p.draft).map(fromPull),
     outside: proposed.length - trusted.length,
     superseded,
+    // Since the last fresh start (src/reset.ts) only.
     merged: closed
-      .filter((p) => p.merged_at && !releasePull(p))
+      .filter((p) => p.merged_at && !releasePull(p) && p.merged_at >= (historySince() ?? ""))
       .sort((a, b) => (b.merged_at ?? "").localeCompare(a.merged_at ?? ""))
       .slice(0, 8)
       .map(fromPull),

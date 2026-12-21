@@ -19,7 +19,7 @@ export type Vote = "yes" | "no";
 export interface Decision {
   outcome: "passed" | "rejected";
   by: "vote" | "admin";
-  /** The admin's name, when an admin decided. */
+  /** Older decisions only: the admin's name. No longer stored, so the page never shows it. */
   actor?: string;
   yes: number;
   no: number;
@@ -57,6 +57,8 @@ interface Backend {
   zstanding(key: string, member: string): Promise<{ score: number; rank: number } | null>;
   /** Adds 1 to a counter that expires `ttlSec` after it was created, and returns the new count. */
   bump(key: string, ttlSec: number): Promise<number>;
+  /** Forget everything: a fresh start (src/reset.ts). */
+  flush(): Promise<void>;
 }
 
 class MemoryBackend implements Backend {
@@ -137,6 +139,9 @@ class MemoryBackend implements Backend {
     this.counters.set(key, next);
     return next.n;
   }
+  async flush() {
+    for (const m of [this.seen, this.kv, this.hashes, this.zsets, this.counters]) m.clear();
+  }
 }
 
 // RESP3 answers maps as objects and pairs as [[a, b], ...]; RESP2 answers flat arrays. Accept all three.
@@ -211,6 +216,10 @@ class RedisBackend implements Backend {
     if (n === 1) await this.r.send("EXPIRE", [key, String(ttlSec)]);
     return n;
   }
+  async flush() {
+    // The blueprint's redis store is the factory's alone.
+    await this.r.send("FLUSHDB", []);
+  }
 }
 
 export let db: Backend = process.env.REDIS_URL ? new RedisBackend(new RedisClient(process.env.REDIS_URL)) : new MemoryBackend();
@@ -222,6 +231,12 @@ const lastTouch = new Map<string, number>();
 export function resetMemoryStore(): void {
   if (!(db instanceof MemoryBackend)) throw new Error("only the in-memory store can be reset");
   db = new MemoryBackend();
+  lastTouch.clear();
+}
+
+/** Forget everything, and who was seen when. */
+export async function flushStore(): Promise<void> {
+  await db.flush();
   lastTouch.clear();
 }
 
@@ -243,9 +258,13 @@ export function activePeople(): Promise<Person[]> {
   return db.active(Date.now() - ACTIVE_DAYS * DAY_MS);
 }
 
-/** Votes a proposal needs: half the active people, rounded down, and at least one. */
+// However few people are around, one account alone never passes a proposal: a Ship it merges code into the
+// bot. Admins can still pass anything.
+export const MIN_YES_VOTES = Math.max(1, Number(process.env.MIN_YES_VOTES || 2));
+
+/** Votes a proposal needs: half the active people, rounded down, and at least MIN_YES_VOTES. */
 export function threshold(active: number): number {
-  return Math.max(1, Math.floor(active / 2));
+  return Math.max(MIN_YES_VOTES, Math.floor(active / 2));
 }
 
 /** A proposal passes when it has the threshold's yes votes and more yes than no. */

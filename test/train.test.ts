@@ -22,6 +22,7 @@ const gh = {
   refuseMerges: 0, // how many release merges GitHub refuses (a ruleset, say)
   notMergeableYet: 0, // how many release merges answer "not mergeable" while GitHub works it out
   markLag: 0, // how many reads of a shipped pull request still show it open
+  pushDuringMerge: false, // another writer pushes to the staging branch right after the train's merge
   lagging: new Map<number, number>(),
 };
 const world = { timer: "running", episodeId: 5, lastEpisode: 4, botStatus: "Running" };
@@ -54,9 +55,12 @@ beforeAll(() => {
     if (method === "POST" && path === "/merges") {
       const p = [...gh.pulls.values()].find((x) => `head-${x.number}` === body.head)!;
       if (p.conflict) return ok({ message: "Merge conflict" }, 409);
-      gh.refs.set(body.base, sha());
+      const parent = gh.refs.get(body.base);
+      const merged = sha();
+      gh.refs.set(body.base, merged);
       gh.staged.get(body.base)!.push(p.number);
-      return ok({ sha: gh.refs.get(body.base) }, 201);
+      if (gh.pushDuringMerge) gh.refs.set(body.base, `intruder-${sha()}`); // someone else pushes to the staging branch
+      return ok({ sha: merged, parents: [{ sha: parent }, { sha: body.head }] }, 201);
     }
     if (method === "POST" && path === "/pulls") {
       // The train's release pull request, from its staging branch.
@@ -134,7 +138,7 @@ async function passedPull(opts: Partial<Pull> = {}) {
   const n = nextNumber++;
   gh.pulls.set(n, { number: n, title: `Fix ${n}`, state: "open", merged: false, body: `Fixes #${n + 1000}`, ...opts });
   gh.issues.set(n + 1000, { state: "open" });
-  await store.db.putDecision(`pr:${n}`, { outcome: "passed", by: "vote", yes: 1, no: 0, threshold: 1, active: 1, at: new Date().toISOString(), status: "queued" });
+  await store.db.putDecision(`pr:${n}`, { outcome: "passed", by: "vote", yes: 2, no: 0, threshold: 2, active: 1, sha: `head-${n}`, at: new Date().toISOString(), status: "queued" });
   await enqueue(n);
   return n;
 }
@@ -147,7 +151,7 @@ beforeEach(() => {
   gh.comments.length = 0;
   gh.mainUpdates = 0;
   gh.releases.length = 0;
-  Object.assign(gh, { refuseMerges: 0, notMergeableYet: 0, markLag: 0 });
+  Object.assign(gh, { refuseMerges: 0, notMergeableYet: 0, markLag: 0, pushDuringMerge: false });
   gh.lagging.clear();
   fresh();
 });
@@ -326,4 +330,52 @@ test("a queued pull request superseded by a newer one for the same finding leave
   expect((await store.db.decision(`pr:${older}`))?.error).toBe(`Superseded by #${newer}, which fixes the same finding.`);
   expect(gh.comments.find((c) => c.number === older)!.body).toContain(`#${newer} fixes the same finding`);
   expect(gh.mainUpdates).toBe(0);
+});
+
+test("a commit pushed to the staging branch by anyone else stops the departure: nothing unvoted ships", async () => {
+  const a = await passedPull();
+  world.timer = "ended";
+  gh.pushDuringMerge = true;
+  const run = await trainTick();
+  expect(run?.error).toContain("the staging branch changed under the train");
+  expect(run?.shipped).toEqual([]);
+  expect(gh.mainUpdates).toBe(0);
+  expect(gh.releases).toHaveLength(0); // no release pull request was opened
+  expect(await queued()).toEqual([a]);
+});
+
+test("a decision that recorded no commit ships nothing: it fails closed", async () => {
+  const a = await passedPull();
+  const d = await store.db.decision(`pr:${a}`);
+  await store.db.putDecision(`pr:${a}`, { ...d!, sha: undefined });
+  world.timer = "ended";
+  expect(await trainTick()).toBeNull();
+  expect(gh.mainUpdates).toBe(0);
+  expect(await queued()).toEqual([]);
+  expect(gh.comments.find((c) => c.number === a)!.body).toContain("it recorded no commit");
+});
+
+test("each refusal in a row doubles the wait before the train tries again", async () => {
+  await passedPull();
+  world.timer = "ended";
+  gh.refuseMerges = 3;
+  const first = await depart("admin");
+  const second = await depart("admin");
+  const third = await depart("admin");
+  const wait = (r: typeof first) => (Date.parse(r!.retryAt!) - Date.parse(r!.at)) / 60_000;
+  expect(Math.round(wait(first))).toBe(15);
+  expect(Math.round(wait(second))).toBe(30);
+  expect(Math.round(wait(third))).toBe(60);
+});
+
+test("a vote that passes while the train leaves stays queued", async () => {
+  const a = await passedPull();
+  const b = nextNumber++;
+  gh.pulls.set(b, { number: b, title: `Fix ${b}`, state: "open", merged: false, body: "" });
+  world.timer = "ended";
+  const leaving = depart("episode-end", 4);
+  await enqueue(b); // passes while the train is on its way out
+  const run = await leaving;
+  expect(run?.shipped).toEqual([a]);
+  expect(await queued()).toEqual([b]);
 });

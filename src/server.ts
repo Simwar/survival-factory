@@ -2,7 +2,7 @@
 // line where people vote on findings and pull requests.
 import { join } from "node:path";
 import { botInfo, clearResults, cost, gameState, newEpisode, signals, timerResults, timerState } from "./bot";
-import { board, canLabel, ensureLabels, REPO } from "./github";
+import { board, canLabel, ensureLabels, REPO, tokenExpiry } from "./github";
 import { viewer, type Viewer } from "./identity";
 import { line, LineError, overrule, sweep, vote, type Kind } from "./line";
 import { runSentinel, scheduleSentinel, sentinelRunning, sentinelStatus } from "./sentinel/run";
@@ -12,6 +12,7 @@ import { watchers, watching } from "./elves";
 import { flag, FlagError, REASONS, recentMoments, startFlags } from "./flags";
 import { predict, PredictError, predictionStatus, settle } from "./predict";
 import { ACTIVE_DAYS, activePeople, storeKind, threshold, touch } from "./store";
+import { freshStart } from "./reset";
 
 const PORT = Number(process.env.PORT || 80);
 const PUBLIC = join(import.meta.dir, "..", "public");
@@ -42,13 +43,17 @@ async function overview() {
   };
 }
 
+// Only the factory's own scripts run on its page, so text that slips past escaping can't run as script, and
+// only the factory or the platform's own pages may frame it (votes are clicks).
+const CSP = "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://astropods.com https://*.astropods.com https://*.astropods.ai";
+
 async function staticFile(path: string): Promise<Response> {
   const name = path === "/" ? "index.html" : path.slice(1);
   if (name.includes("..") || name.startsWith("/")) return new Response("Not found", { status: 404 });
   const file = Bun.file(join(PUBLIC, name));
   if (!(await file.exists())) return new Response("Not found", { status: 404 });
   // Revalidate everything: the page and its script change together on each deploy.
-  return new Response(file, { headers: { "Cache-Control": "no-cache" } });
+  return new Response(file, { headers: { "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", ...(name.endsWith(".html") ? { "Content-Security-Policy": CSP } : {}) } });
 }
 
 // Writes come only from the factory's own page: a JSON body, a custom header (which another site cannot
@@ -212,6 +217,13 @@ Bun.serve({
 
 console.log(`[factory] listening on ${PORT} (store: ${storeKind}, bot: ${process.env.BOT_DEPLOYMENT_ID || "unset"}, repo: ${REPO})`);
 
+// A fresh start first, when FACTORY_RESET_ID is new, so nothing below sees the old state.
+try {
+  await freshStart();
+} catch (err) {
+  console.error(`[reset] could not check for a fresh start: ${err instanceof Error ? err.message : err}`);
+}
+
 // Fill the caches at boot, and say in the logs whether the machine app and the GitHub token work.
 async function warm() {
   const [bot, sig, spend] = await Promise.all([botInfo(), signals(), cost()]);
@@ -222,6 +234,11 @@ async function warm() {
   if (process.env.GITHUB_TOKEN) {
     await ensureLabels();
     const gh = await board();
+    const expires = tokenExpiry();
+    if (expires) {
+      const days = Math.floor((Date.parse(expires) - Date.now()) / 86_400_000);
+      console.log(`[factory] github: the token expires ${expires} (in ${days} days)${days < 14 ? ": renew it, or the votes stop reaching GitHub" : ""}`);
+    }
     console.log(gh.error ? `[factory] github: ${gh.error}` : `[factory] github ${REPO}: ${gh.value?.findings.length} findings to vote on, ${gh.value?.approved.length} approved, ${gh.value?.pulls.length} pull requests`);
     const probe = gh.value?.findings[0] ?? gh.value?.approved[0];
     if (probe) {

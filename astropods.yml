@@ -34,6 +34,19 @@ agent:
       datatype: string
       optional: true
       description: Comma-separated emails of the people who can overrule a vote.
+    - name: MIN_YES_VOTES
+      datatype: number
+      default: "2"
+      optional: true
+      description: The fewest yes votes a proposal ever passes with, however few people are around. Admins can still pass anything.
+    - name: ALB_SIGNER
+      datatype: string
+      optional: true
+      description: ARN of the platform's load balancer, the only signer whose sign-in tokens count. The factory logs it at first sign-in.
+    - name: FACTORY_RESET_ID
+      datatype: string
+      optional: true
+      description: Change it to start afresh. The factory forgets its votes, people, predictions and sentinel state, and empties the bot's episode results the next time the bot runs, until it is paused.
     - name: ACTIVE_DAYS
       datatype: number
       default: "7"

@@ -15,11 +15,13 @@ import { db, type Decision } from "./store";
 const QUEUE = "train:queue"; // pull request numbers, in the order they passed
 const LAST = "train:last";
 const HOLD = "train:hold"; // after GitHub refused a departure: not before this time (ISO)
+const REFUSALS = "train:refusals"; // departures GitHub refused in a row: each doubles the wait before the next
 const FACTORY_URL = process.env.FACTORY_URL?.replace(/\/+$/, "");
 const factory = FACTORY_URL ? `the [Survival Factory](${FACTORY_URL})` : "the Survival Factory";
 const BRANCH = process.env.BOT_BRANCH || "main";
 // Read when used, so tests can shorten them.
 const retryMinutes = () => Number(process.env.TRAIN_RETRY_MIN || 15);
+const MAX_RETRY_MIN = 6 * 60;
 const githubWaitMs = () => Number(process.env.TRAIN_GITHUB_WAIT_MS ?? 2_000);
 
 export interface Departure {
@@ -43,15 +45,28 @@ export async function queued(): Promise<number[]> {
   return (await db.getJSON<number[]>(QUEUE)) ?? [];
 }
 
-/** Put a pull request that passed on the train. */
-export async function enqueue(number: number): Promise<void> {
-  const q = await queued();
-  if (!q.includes(number)) await db.setJSON(QUEUE, [...q, number]);
+// The queue is read and written whole, so changes to it go one at a time: a vote that passes while the train
+// leaves must not be lost.
+let queueTurn: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(change: () => Promise<T>): Promise<T> {
+  const next = queueTurn.then(change, change);
+  queueTurn = next.catch(() => {});
+  return next;
 }
 
-async function dequeue(numbers: number[]): Promise<void> {
-  const q = await queued();
-  await db.setJSON(QUEUE, q.filter((n) => !numbers.includes(n)));
+/** Put a pull request that passed on the train. */
+export function enqueue(number: number): Promise<void> {
+  return oneAtATime(async () => {
+    const q = await queued();
+    if (!q.includes(number)) await db.setJSON(QUEUE, [...q, number]);
+  });
+}
+
+function dequeue(numbers: number[]): Promise<void> {
+  return oneAtATime(async () => {
+    const q = await queued();
+    await db.setJSON(QUEUE, q.filter((n) => !numbers.includes(n)));
+  });
 }
 
 /** When the train leaves, in words, and whether it can leave now. */
@@ -112,12 +127,14 @@ async function leave(trigger: Departure["trigger"], afterEpisode?: number): Prom
       await comment(n, `**Off the train**: #${newer.by} fixes the same finding and is newer, so only it can ship. Vote on #${newer.by} in ${factory}.`).catch(() => {});
       continue;
     }
+    // A decision without the commit it approved ships nothing: it fails closed.
     const voted = (await db.decision(prKey(n)))?.sha;
-    if (voted && voted !== p.head.sha) {
+    if (voted !== p.head.sha) {
       await dequeue([n]);
       await db.del(`decision:${prKey(n)}`);
       await db.del(`votes:${prKey(n)}`);
-      await comment(n, `**Off the train**: new commits arrived after the vote passed (it approved \`${voted.slice(0, 7)}\`, the branch is now at \`${p.head.sha.slice(0, 7)}\`). The votes were reset: vote again in ${factory}.`).catch(() => {});
+      const approved = voted ? `it approved \`${voted.slice(0, 7)}\`` : "it recorded no commit";
+      await comment(n, `**Off the train**: new commits arrived after the vote passed (${approved}, the branch is now at \`${p.head.sha.slice(0, 7)}\`). The votes were reset: vote again in ${factory}.`).catch(() => {});
       console.log(`[train] #${n} changed after its vote; votes reset`);
       continue;
     }
@@ -132,10 +149,19 @@ async function leave(trigger: Departure["trigger"], afterEpisode?: number): Prom
   const base = (await gh<{ object: { sha: string } }>("GET", `/repos/${REPO}/git/ref/heads/${BRANCH}`)).object.sha;
   const staging = `${RELEASE_PREFIX}${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
   await gh("POST", `/repos/${REPO}/git/refs`, { ref: `refs/heads/${staging}`, sha: base });
+  // Only the train writes to its staging branch. Each merge must sit on the one before it and bring exactly the
+  // voted commit, and the release merges exactly the last of them: a commit pushed to the staging branch by
+  // anyone else in between stops the departure instead of shipping unvoted.
+  let expected = base;
   try {
     for (const p of pulls) {
       try {
-        await gh("POST", `/repos/${REPO}/merges`, { base: staging, head: p.head.sha, commit_message: `Merge #${p.number}: ${p.title}\n\nShipped by the Survival Factory.` });
+        const merge = await gh<{ sha: string; parents?: { sha: string }[] } | undefined>("POST", `/repos/${REPO}/merges`, { base: staging, head: p.head.sha, commit_message: `Merge #${p.number}: ${p.title}\n\nShipped by the Survival Factory.` });
+        if (merge) {
+          const [first, second] = (merge.parents ?? []).map((x) => x.sha);
+          if (first !== expected || second !== p.head.sha) throw new Error(`the staging branch changed under the train while it merged #${p.number}`);
+          expected = merge.sha;
+        }
         run.shipped.push(p.number);
       } catch (err) {
         if (err instanceof GitHubError && err.status === 409) run.conflicts.push(p.number);
@@ -144,7 +170,8 @@ async function leave(trigger: Departure["trigger"], afterEpisode?: number): Prom
     }
     if (run.shipped.length) {
       const head = (await gh<{ object: { sha: string } }>("GET", `/repos/${REPO}/git/ref/heads/${staging}`)).object.sha;
-      const release = await shipRelease(staging, head, run.shipped, when);
+      if (head !== expected) throw new Error(`the staging branch changed under the train: it is at ${head.slice(0, 7)}, not ${expected.slice(0, 7)}`);
+      const release = await shipRelease(staging, expected, run.shipped, when);
       run.release = release.number;
       run.sha = release.sha;
     }
@@ -155,7 +182,12 @@ async function leave(trigger: Departure["trigger"], afterEpisode?: number): Prom
     run.shipped = [];
     run.conflicts = [];
     run.release = undefined;
-    run.retryAt = new Date(Date.now() + retryMinutes() * 60_000).toISOString();
+    // Each refusal in a row doubles the wait, up to 6 hours: a refusal that lasts opens a few release pull
+    // requests a day, not one every 15 minutes.
+    const refusals = ((await db.getJSON<number>(REFUSALS)) ?? 0) + 1;
+    await db.setJSON(REFUSALS, refusals);
+    const waitMin = Math.min(retryMinutes() * 2 ** (refusals - 1), MAX_RETRY_MIN);
+    run.retryAt = new Date(Date.now() + waitMin * 60_000).toISOString();
     await db.setJSON(HOLD, run.retryAt);
     await db.setJSON(LAST, run);
     record({ name: "Release: GitHub refused", session: "release", attributes: { "factory.trigger": trigger }, output: run, error: run.error });
@@ -165,6 +197,7 @@ async function leave(trigger: Departure["trigger"], afterEpisode?: number): Prom
     await gh("DELETE", `/repos/${REPO}/git/refs/heads/${staging}`).catch(() => {});
   }
   await db.del(HOLD);
+  await db.del(REFUSALS);
 
   const together = (n: number) => {
     const others = run.shipped.filter((x) => x !== n).map((x) => `#${x}`);
