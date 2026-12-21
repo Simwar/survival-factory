@@ -10,7 +10,7 @@ import { db } from "../store";
 import { improvementCheck, STATE_FORMAT, type ImprovementState } from "./vendor/checks/improvement/index.ts";
 import { AstropodsClient } from "./vendor/shared/astropods.ts";
 import type { Check, SentinelFinding } from "./vendor/shared/check.ts";
-import { llmConfigFromEnv } from "./vendor/shared/llm.ts";
+import { chatJSON, llmConfigFromEnv } from "./vendor/shared/llm.ts";
 import { tracerFromEnv } from "./vendor/shared/telemetry.ts";
 
 export const INTERVAL_MIN = Number(process.env.SENTINEL_INTERVAL_MIN || 60);
@@ -208,12 +208,26 @@ export async function sentinelStatus() {
 let nextAt: string | null = null;
 
 /** Run every INTERVAL_MIN minutes, the first a minute after boot. */
+/** At boot, one tiny call through the same path the runs use, so the logs say whether the model answers. */
+async function checkModel(): Promise<void> {
+  if (!llm) return;
+  const via = llm.baseUrl ? llm.baseUrl.replace(/^https?:\/\//, "") : "Anthropic";
+  try {
+    const usage = { calls: 0, promptTokens: 0, completionTokens: 0 };
+    await chatJSON<unknown>(llm, "Reply with JSON only.", 'Reply with {"ok": true}.', usage, 50);
+    console.log(`[sentinel] model check: ${llm.model} via ${via} answered`);
+  } catch (err) {
+    console.error(`[sentinel] model check: ${llm.model} via ${via} failed: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
 export function scheduleSentinel(): void {
   if (!sentinelEnabled()) {
     console.log("[sentinel] off: it needs BOT_DEPLOYMENT_ID, GITHUB_TOKEN and ASTRO_CLIENT_SECRET");
     return;
   }
-  if (!llm) console.log("[sentinel] no model: set ANTHROPIC_API_KEY. The deterministic parts still run.");
+  if (!llm) console.log("[sentinel] no model: deploy with the AI Gateway or set ANTHROPIC_API_KEY. The deterministic parts still run.");
+  else void checkModel();
   const tick = (delayMs: number) => {
     nextAt = new Date(Date.now() + delayMs).toISOString();
     setTimeout(async () => {

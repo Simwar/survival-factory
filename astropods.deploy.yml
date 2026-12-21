@@ -1,6 +1,8 @@
 spec: deploy/v1
 environments:
   main:
+    # The sentinel's model, through the Astro AI Gateway (astropods.yml, models).
+    models: { default: claude-opus-5-5 }
     variables:
       BOT_DEPLOYMENT_ID: v2n-p2i-05s
       ASTRO_CLIENT_ID: client_01M9X2HW6KSYZV3HAQQ8M2Z7P6
@@ -10,10 +12,8 @@ environments:
       # The platform's load balancer: only its sign-in tokens count (README, "Votes").
       ALB_SIGNER: { ref: FACTORY_ALB_SIGNER }
       # Change it to start afresh (README, "A fresh start").
-      FACTORY_RESET_ID: launch-2026-12-21
+      FACTORY_RESET_ID: launch-2026-12-21-gateway
       FACTORY_URL: https://survival-factory-af3184c19589c944.agents.astropods.ai
-      # The account's AI Gateway refuses calls (budget 0.01 USD), so the sentinel calls Anthropic directly.
-      ANTHROPIC_API_KEY: { ref: ANTHROPIC_KEY }
       SENTINEL_INTERVAL_MIN: "60" # a run costs about $0.50 of model calls; hourly keeps it well under the bot's own play
       # The survival controller's admin password: the same secret the bot's deployment gives the controller.
       TIMER_ADMIN_PASSWORD: { ref: SURVIVAL_ADMIN_PASSWORD }

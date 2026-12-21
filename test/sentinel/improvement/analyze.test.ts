@@ -227,8 +227,10 @@ describe("llm helpers", () => {
     expect(extractJson('Here: {"a":[1,2]} done')).toEqual({ a: [1, 2] });
   });
 
-  test("reads the gateway variables, appending /v1", () => {
-    const cfg = llmConfigFromEnv({ ASTRO_GATEWAY_URL: "https://gw.example/", ASTRO_GATEWAY_API_KEY: "k", MODEL_DEFAULT: "claude-opus-5-5" });
+  // (Survival factory) The gateway goes through its Anthropic endpoint (test/llm.test.ts); the OpenAI-compatible
+  // path is for an LLM_BASE_URL set by hand.
+  test("reads an OpenAI-compatible base URL and key", () => {
+    const cfg = llmConfigFromEnv({ LLM_BASE_URL: "https://gw.example/v1/", LLM_API_KEY: "k", MODEL_DEFAULT: "claude-opus-5-5" });
     expect(cfg).toEqual({ baseUrl: "https://gw.example/v1", apiKey: "k", model: "claude-opus-5-5" });
     expect(llmConfigFromEnv({})).toBeNull();
   });
