@@ -60,7 +60,7 @@ agent:
       datatype: string
       secret: true
       optional: true
-      description: The survival controller's admin password, for the admins' New episode and Clear results buttons. Empty means the controller's default.
+      description: The survival controller's admin password, for the admins' New episode and Clear results buttons and a fresh start's emptying of the results.
     - name: ANTHROPIC_API_KEY
       datatype: string
       secret: true
