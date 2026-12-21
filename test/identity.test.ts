@@ -17,7 +17,7 @@ const seg = (bytes: Uint8Array | string) => {
 };
 
 async function albJwt(claims: Record<string, unknown>, header: Record<string, unknown> = {}) {
-  const h = seg(JSON.stringify({ alg: "ES256", kid: KID, signer: SIGNER, iss: "https://login.example", client: "c", exp: 0, ...header }));
+  const h = seg(JSON.stringify({ alg: "ES256", kid: KID, signer: SIGNER, iss: "https://login.example", client: "c", exp: future(), ...header }));
   const p = seg(JSON.stringify(claims));
   const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keys.privateKey, new TextEncoder().encode(`${h}.${p}`)));
   return `${h}.${p}.${seg(sig)}`;
@@ -73,4 +73,32 @@ test("an unverified email is not an admin", async () => {
 
 test("no headers and no dev user gives nobody", async () => {
   expect(await viewer(req({}))).toBeNull();
+});
+
+test("a token from another load balancer gives nobody, once the first signer is pinned", async () => {
+  // The tests above pinned SIGNER (no ALB_SIGNER set). Another ALB in the same region, with its own key server entry.
+  const other = "arn:aws:elasticloadbalancing:us-east-1:999999999999:loadbalancer/app/attacker/def";
+  const jwt = await albJwt({ sub: "user_1", email: "boss@example.com", exp: future() }, { signer: other });
+  expect(await viewer(req({ "x-amzn-oidc-identity": "user_1", "x-amzn-oidc-data": jwt }))).toBeNull();
+});
+
+test("an expiry in the past, in the header, gives nobody", async () => {
+  const jwt = await albJwt({ sub: "user_1", email: "boss@example.com" }, { exp: Math.floor(Date.now() / 1000) - 5 });
+  expect(await viewer(req({ "x-amzn-oidc-identity": "user_1", "x-amzn-oidc-data": jwt }))).toBeNull();
+});
+
+test("the dev user never stands in for the ALB in production", async () => {
+  const [dev, env] = [process.env.DEV_USER_EMAIL, process.env.NODE_ENV];
+  try {
+    process.env.DEV_USER_EMAIL = "boss@example.com";
+    process.env.NODE_ENV = "development";
+    expect((await viewer(req({})))?.admin).toBe(true);
+    process.env.NODE_ENV = "production";
+    expect(await viewer(req({}))).toBeNull();
+  } finally {
+    process.env.DEV_USER_EMAIL = dev;
+    process.env.NODE_ENV = env;
+    if (dev === undefined) delete process.env.DEV_USER_EMAIL;
+    if (env === undefined) delete process.env.NODE_ENV;
+  }
 });

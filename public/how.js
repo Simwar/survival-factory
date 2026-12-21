@@ -1,5 +1,6 @@
 // "How it works": the loop as a ring of steps that plays itself, with live numbers from the factory.
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : "–");
 const clock = (ticks) => {
   const s = Math.floor((ticks ?? 0) / 20);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -188,8 +189,8 @@ function setPlaying(on) {
 function renderStats() {
   const d = data;
   const chips = [
-    d.timer && `<b>Episode ${d.timer.episodeId}</b> ${esc(d.timer.state)}`,
-    d.signals && `<b>${d.signals.turns24h}</b> traces today`,
+    d.timer && `<b>Episode ${num(d.timer.episodeId)}</b> ${esc(d.timer.state)}`,
+    d.signals && `<b>${num(d.signals.turns24h)}</b> traces today`,
     d.line && `<b>${d.line.findings.length}</b> findings`,
     d.line && `<b>${d.line.pulls.length}</b> PRs open`,
     d.results?.builds?.length && `<b>${d.results.builds.length}</b> builds measured`,

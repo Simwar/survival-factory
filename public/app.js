@@ -15,6 +15,8 @@ function showTab() {
 addEventListener("hashchange", showTab);
 showTab();
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+// A number from the bot or its timer, as a number or "–": never markup, whatever the bot sends.
+const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : "–");
 
 const TICKS_PER_DAY = 24000;
 
@@ -43,6 +45,8 @@ let expired = false;
 function every(fn, ms) {
   timers.push(setInterval(fn, ms));
 }
+
+document.getElementById("sign-in-again")?.addEventListener("click", () => location.assign("/"));
 
 function signedOut() {
   if (!expired) {
@@ -140,7 +144,7 @@ function renderGame(game, timer) {
   meter("hp-bar", "hp", g.health);
   meter("food-bar", "food", g.hunger);
   const held = s.inventory?.equipment?.mainHand;
-  $("hud-vitals").innerHTML = `<span class="${g.health <= 6 ? "low" : ""}">HP ${g.health ?? "–"}/20</span><span class="${g.hunger <= 6 ? "low" : ""}">Food ${g.hunger ?? "–"}/20</span><span>Holding ${esc(held ? words(held) : "nothing")}</span>`;
+  $("hud-vitals").innerHTML = `<span class="${g.health <= 6 ? "low" : ""}">HP ${num(g.health)}/20</span><span class="${g.hunger <= 6 ? "low" : ""}">Food ${num(g.hunger)}/20</span><span>Holding ${esc(held ? words(held) : "nothing")}</span>`;
 
   const a = s.action ?? {};
   const kind = $("doing-kind");
@@ -155,7 +159,7 @@ function renderGame(game, timer) {
   const armor = ["helmet", "chestplate", "leggings", "boots"].map((k) => eq[k]).filter(Boolean).map(words);
   $("equipment").textContent = `Holding ${eq.mainHand ? words(eq.mainHand) : "nothing"} · Armor: ${armor.length ? armor.join(", ") : "none"}`;
   const items = Object.entries(s.inventory?.counts ?? {}).sort((x, y) => y[1] - x[1]);
-  $("inv").innerHTML = items.length ? items.map(([id, n]) => `<li>${esc(words(id))}<b>${n}</b></li>`).join("") : '<li class="muted">empty</li>';
+  $("inv").innerHTML = items.length ? items.map(([id, n]) => `<li>${esc(words(id))}<b>${num(n)}</b></li>`).join("") : '<li class="muted">empty</li>';
 
   $("feed").innerHTML = (game.feed ?? []).length
     ? game.feed
@@ -247,7 +251,7 @@ function renderBuilds(results) {
       const extras = [
         b.survivedToCap ? `${b.survivedToCap} survived to the cap` : "",
         b.aiStops ? `AI stopped in ${b.aiStops}` : "",
-        b.stalls ? `${b.stalls} stalled` : "",
+        b.stalls ? `${num(b.stalls)} stalled` : "",
       ].filter(Boolean).join(" · ");
       return `
         <div class="build${b.build === current ? " current" : ""}">
@@ -256,7 +260,7 @@ function renderBuilds(results) {
             <div class="fill" style="width:${(median / max) * 100}%"></div>
             <div class="best" style="left:calc(${((b.bestTicks ?? 0) / max) * 100}% - 1px)"></div>
           </div>
-          <div class="value">${clockText(median)}<small>${b.episodes} episode${b.episodes === 1 ? "" : "s"}</small></div>
+          <div class="value">${clockText(median)}<small>${num(b.episodes)} episode${b.episodes === 1 ? "" : "s"}</small></div>
         </div>
         <div class="build-meta">${causes ? `Died of: ${causes}` : ""}${causes && extras ? " · " : ""}${esc(extras)}</div>`;
     })
@@ -274,7 +278,7 @@ function renderEpisodes(results) {
     .slice(0, 6)
     .map((r) => {
       const cause = r.outcome === "died" ? (r.cause || "cause unknown").replace(new RegExp(`^${r.bot}\\s+`), "") : r.cause || "";
-      return `<li><span class="out ${esc(r.outcome)}">${esc(r.outcome)}</span><span class="cause" title="${esc(cause)}">#${r.episode} ${esc(cause)}</span><span class="num">${clockText(r.survivedTicks)}</span></li>`;
+      return `<li><span class="out ${esc(r.outcome)}">${esc(r.outcome)}</span><span class="cause" title="${esc(cause)}">#${num(r.episode)} ${esc(cause)}</span><span class="num">${clockText(r.survivedTicks)}</span></li>`;
     })
     .join("");
 }
@@ -325,7 +329,7 @@ let trainInfo = null;
 
 function decidedText(d) {
   const what = d.outcome === "passed" ? "Passed" : "Rejected";
-  const how = d.by === "admin" ? `by an admin${d.actor ? ` (${esc(d.actor)})` : ""}` : `by vote, ${d.yes} to ${d.no}`;
+  const how = d.by === "admin" ? "by an admin" : `by vote, ${Number(d.yes)} to ${Number(d.no)}`;
   if (d.status === "queued") return `<p class="decided queued">${what} ${how}. On the release train: it ships ${esc(trainInfo?.departs ?? "when the running episode ends")}.</p>`;
   if (d.status === "failed") return `<p class="decided failed">${what} ${how}, but GitHub refused: ${esc(d.error)}</p>`;
   if (d.status === "acting") return `<p class="decided">${what} ${how}. Updating GitHub…</p>`;

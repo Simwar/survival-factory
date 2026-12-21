@@ -7,7 +7,7 @@ process.env.TRUSTED_PR_AUTHORS = "coding-agent[bot]";
 delete process.env.REDIS_URL;
 
 type Issue = { number: number; title: string; labels: string[]; state: "open" | "closed"; reason?: string };
-type Pull = { number: number; title: string; state: "open" | "closed"; merged: boolean; draft?: boolean; refuseMerge?: string; body?: string; bot?: boolean; outsider?: boolean };
+type Pull = { number: number; title: string; state: "open" | "closed"; merged: boolean; draft?: boolean; refuseMerge?: string; body?: string; bot?: boolean; outsider?: boolean; elsewhere?: boolean; head?: string };
 const gh = {
   issues: new Map<number, Issue>(),
   pulls: new Map<number, Pull>(),
@@ -16,6 +16,7 @@ const gh = {
 };
 
 const realFetch = globalThis.fetch;
+const fetches = { issues: 0 };
 beforeAll(() => {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -24,9 +25,10 @@ beforeAll(() => {
     const path = url.pathname.replace("/repos/owner/bot", "");
     const ok = (data: unknown, status = 200) => Response.json(data, { status });
     const issueJson = (i: Issue) => ({ number: i.number, title: i.title, body: `About ${i.title}.`, html_url: `https://github.com/owner/bot/issues/${i.number}`, user: { login: "sentinel" }, labels: i.labels.map((name) => ({ name })), created_at: "2026-12-15T10:00:00Z" });
-    const pullJson = (p: Pull) => ({ number: p.number, title: p.title, body: p.body ?? `Fixes #${p.number + 1000}`, html_url: `https://github.com/owner/bot/pull/${p.number}`, user: { login: p.bot ? "coding-agent[bot]" : p.outsider ? "stranger" : "maintainer", type: p.bot ? "Bot" : "User" }, author_association: p.bot ? "NONE" : p.outsider ? "FIRST_TIME_CONTRIBUTOR" : "COLLABORATOR", draft: !!p.draft, created_at: "2026-12-15T11:00:00Z", merged_at: p.merged ? "2026-12-15T12:00:00Z" : null, merge_commit_sha: p.merged ? "abc" : null, head: { sha: "def" }, labels: [] });
+    const pullJson = (p: Pull) => ({ number: p.number, title: p.title, body: p.body ?? `Fixes #${p.number + 1000}`, html_url: `https://github.com/owner/bot/pull/${p.number}`, user: { login: p.bot ? "coding-agent[bot]" : p.outsider ? "stranger" : "maintainer", type: p.bot ? "Bot" : "User" }, author_association: p.bot ? "NONE" : p.outsider ? "FIRST_TIME_CONTRIBUTOR" : "COLLABORATOR", draft: !!p.draft, created_at: "2026-12-15T11:00:00Z", merged_at: p.merged ? "2026-12-15T12:00:00Z" : null, merge_commit_sha: p.merged ? "abc" : null, head: { sha: p.head ?? "def" }, labels: [] });
     let m: RegExpMatchArray | null;
 
+    if (method === "GET" && path === "/issues") fetches.issues++;
     if (method === "GET" && path === "/issues") return ok([...gh.issues.values()].filter((i) => i.state === "open" && i.labels.includes("finding")).map(issueJson));
     if (method === "GET" && path === "/pulls") {
       const state = url.searchParams.get("state");
@@ -35,7 +37,9 @@ beforeAll(() => {
     if (method === "GET" && (m = path.match(/^\/issues\/(\d+)\/timeline$/))) {
       return ok((gh.timeline.get(Number(m[1])) ?? []).map((n) => {
         const p = gh.pulls.get(n)!;
-        return { event: "cross-referenced", source: { issue: { number: n, title: p.title, html_url: `https://github.com/owner/bot/pull/${n}`, state: p.state, draft: !!p.draft, pull_request: { merged_at: p.merged ? "2026-12-15T12:00:00Z" : null } } } };
+        const { user, author_association } = pullJson(p);
+        const repository_url = p.elsewhere ? "https://api.github.com/repos/someone/else" : "https://api.github.com/repos/owner/bot";
+        return { event: "cross-referenced", source: { issue: { number: n, title: p.title, html_url: `https://github.com/owner/bot/pull/${n}`, state: p.state, draft: !!p.draft, pull_request: { merged_at: p.merged ? "2026-12-15T12:00:00Z" : null }, repository_url, user, author_association } } };
       }));
     }
     if (method === "GET" && (m = path.match(/^\/pulls\/(\d+)$/))) return ok({ ...pullJson(gh.pulls.get(Number(m[1]))!), mergeable_state: "clean" });
@@ -117,17 +121,26 @@ test("a tie does not pass, and a changed or taken-back vote counts once", async 
   expect(t.decision?.outcome).toBe("passed");
 });
 
+test("one person alone never passes anything: it takes two yes however few are around", async () => {
+  const { finding } = await setup(1);
+  const t = await vote(person(0), "finding", finding, "yes");
+  expect(t).toMatchObject({ yes: 1, threshold: 2, decision: null });
+  expect((await vote(person(1), "finding", finding, "yes")).decision?.outcome).toBe("passed");
+  expect(gh.comments.find((c) => c.number === finding)?.body).toContain("It needed 2 yes, the minimum (1 person active in the last 7 days)");
+});
+
 test("a decided finding takes no more votes, and moves to approved", async () => {
   const { finding } = await setup(1);
+  await vote(person(1), "finding", finding, "yes");
   expect((await vote(person(0), "finding", finding, "yes")).decision?.outcome).toBe("passed");
-  await expect(vote(person(1), "finding", finding, "yes")).rejects.toBeInstanceOf(LineError);
+  await expect(vote(person(2), "finding", finding, "yes")).rejects.toBeInstanceOf(LineError);
   const l = await line(person(0));
   expect(l.findings.map((f) => f.number)).not.toContain(finding);
   expect(l.approved.find((f) => f.number === finding)?.tally.decision?.status).toBe("done");
 });
 
 test("a pull request that passes goes on the release train once, even when votes race", async () => {
-  const { pr } = await setup(2); // threshold 1
+  const { pr } = await setup(2); // threshold 2: both votes
   const results = await Promise.all([vote(person(0), "pr", pr, "yes"), vote(person(1), "pr", pr, "yes")]);
   expect(results.every((t) => t.decision?.outcome === "passed")).toBe(true);
   const l = await line(person(0));
@@ -167,12 +180,17 @@ test("votes only count on open findings and ready pull requests", async () => {
   await expect(vote(person(0), "pr", draft, "yes")).rejects.toMatchObject({ status: 404 });
 });
 
-test("an approved finding links the pull request that references it", async () => {
+test("an approved finding links the pull request that references it, only the bot repository's own and trusted", async () => {
   const { finding } = await setup(1);
   await vote(person(0), "finding", finding, "yes");
+  await vote(person(1), "finding", finding, "yes");
   const pr = nextNumber++;
   gh.pulls.set(pr, { number: pr, title: "Dig for stone", state: "open", merged: false, body: `Fixes #${finding}`, bot: true });
-  gh.timeline.set(finding, [pr]);
+  const stranger = nextNumber++;
+  gh.pulls.set(stranger, { number: stranger, title: "Click here", state: "closed", merged: false, outsider: true });
+  const elsewhere = nextNumber++;
+  gh.pulls.set(elsewhere, { number: elsewhere, title: "Mentioned elsewhere", state: "closed", merged: false, elsewhere: true });
+  gh.timeline.set(finding, [pr, stranger, elsewhere]);
   await board(true);
   const l = await line(person(0));
   const f = l.approved.find((a) => a.number === finding)!;
@@ -185,6 +203,7 @@ test("the coding agent's pull request that names no issue goes to the one approv
   for (const i of gh.issues.values()) if (i.labels.includes("approved")) i.state = "closed";
   const { finding } = await setup(1);
   await vote(person(0), "finding", finding, "yes");
+  await vote(person(1), "finding", finding, "yes");
   const pr = nextNumber++;
   gh.pulls.set(pr, { number: pr, title: "Teach digging", state: "open", merged: false, body: "Adds survival knowledge.", bot: true });
   await board(true);
@@ -206,8 +225,45 @@ test("pull requests from outside contributors are left out and can't be voted on
 
 test("a passed pull request's decision records the commit it approved", async () => {
   const { pr } = await setup(1);
+  await vote(person(1), "pr", pr, "yes");
   const t = await vote(person(0), "pr", pr, "yes");
   expect(t.decision?.sha).toBe("def"); // the fake's head commit
+});
+
+test("new commits on a pull request before it is decided start its votes again", async () => {
+  const { pr } = await setup(5);
+  await vote(person(0), "pr", pr, "yes");
+  gh.pulls.get(pr)!.head = "new";
+  await board(true);
+  let t = await vote(person(1), "pr", pr, "yes"); // the first yes was for the old commit
+  expect(t).toMatchObject({ yes: 1, decision: null });
+  t = await vote(person(2), "pr", pr, "yes");
+  expect(t.decision).toMatchObject({ outcome: "passed", sha: "new" });
+});
+
+test("the pull request's votes on the page start again too, when its commit changes", async () => {
+  const { pr } = await setup(5);
+  await vote(person(0), "pr", pr, "yes");
+  expect((await line(person(0))).pulls.find((p) => p.number === pr)?.tally).toMatchObject({ yes: 1, mine: "yes" });
+  gh.pulls.get(pr)!.head = "newer";
+  await board(true);
+  expect((await line(person(0))).pulls.find((p) => p.number === pr)?.tally).toMatchObject({ yes: 0, mine: null });
+});
+
+test("one person can't vote more than 20 times a minute", async () => {
+  const { finding } = await setup(50);
+  for (let i = 0; i < 20; i++) await vote(person(0), "finding", finding, i % 2 ? "yes" : null);
+  await expect(vote(person(0), "finding", finding, "yes")).rejects.toMatchObject({ status: 429 });
+  expect((await vote(person(1), "finding", finding, "yes")).yes).toBe(2); // the 20th vote, a yes, still counts
+});
+
+test("votes on numbers that aren't on the board reload it at most once every 30 seconds", async () => {
+  await setup(1);
+  const before = fetches.issues;
+  await expect(vote(person(0), "finding", 99998, "yes")).rejects.toMatchObject({ status: 404 });
+  await expect(vote(person(0), "finding", 99997, "yes")).rejects.toMatchObject({ status: 404 });
+  await expect(vote(person(0), "pr", 99996, "yes")).rejects.toMatchObject({ status: 404 });
+  expect(fetches.issues - before).toBeLessThanOrEqual(1);
 });
 
 test("two pull requests for one finding: only the newest is up for a vote", async () => {

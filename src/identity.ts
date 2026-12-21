@@ -4,7 +4,9 @@
 //
 // The ALB strips client copies of these headers, so they cannot be forged through it. The signature is
 // still checked, because a vote must not be forgeable by anything that reaches the container another way.
-// ALB_SIGNER pins the ALB: set it to the `signer` ARN the logs print on first sign-in.
+// Any AWS load balancer can sign such a token, so the signer is pinned: ALB_SIGNER names the platform's ALB
+// (the `signer` ARN the logs print on first sign-in). Without it, the first signer seen is pinned until the
+// process restarts.
 
 export interface Viewer {
   id: string;
@@ -19,7 +21,7 @@ const adminEmails = new Set(
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean),
 );
-const pinnedSigner = process.env.ALB_SIGNER?.trim() || "";
+let pinnedSigner = process.env.ALB_SIGNER?.trim() || "";
 
 // ALB JWTs pad their base64url segments with "=", which strict JWT libraries reject.
 function b64url(s: string): Uint8Array<ArrayBuffer> {
@@ -47,12 +49,10 @@ function albKey(region: string, kid: string): Promise<CryptoKey> {
   return key;
 }
 
-let loggedSigner = false;
-
 async function verifyAlbJwt(jwt: string): Promise<Record<string, unknown> | null> {
   const [head, body, sig, ...rest] = jwt.split(".");
   if (!head || !body || !sig || rest.length) return null;
-  const header = JSON.parse(Buffer.from(b64url(head)).toString("utf8")) as { alg?: string; kid?: string; signer?: string };
+  const header = JSON.parse(Buffer.from(b64url(head)).toString("utf8")) as { alg?: string; kid?: string; signer?: string; exp?: unknown };
   if (header.alg !== "ES256" || !header.kid || !header.signer) return null;
   if (pinnedSigner && header.signer !== pinnedSigner) return null;
   // arn:aws:elasticloadbalancing:<region>:<account>:loadbalancer/app/<name>/<id>
@@ -66,21 +66,22 @@ async function verifyAlbJwt(jwt: string): Promise<Record<string, unknown> | null
   );
   if (!ok) return null;
   const claims = JSON.parse(Buffer.from(b64url(body)).toString("utf8")) as Record<string, unknown>;
-  if (typeof claims.exp === "number" && claims.exp * 1000 < Date.now()) return null;
-  if (!pinnedSigner && !loggedSigner) {
-    loggedSigner = true;
-    console.log(`[identity] ALB signer ${header.signer} (set ALB_SIGNER to pin it)`);
+  // The ALB puts the expiry in the header; check the payload's too, when there is one.
+  for (const exp of [header.exp, claims.exp]) if (typeof exp === "number" && exp * 1000 < Date.now()) return null;
+  if (!pinnedSigner) {
+    pinnedSigner = header.signer;
+    console.log(`[identity] ALB signer ${header.signer} pinned until restart (set ALB_SIGNER to pin it for good)`);
   }
   return claims;
 }
 
-/** The signed-in person, or null. DEV_USER_EMAIL stands in for the ALB in local development. */
+/** The signed-in person, or null. DEV_USER_EMAIL stands in for the ALB in local development, never in production. */
 export async function viewer(req: Request): Promise<Viewer | null> {
   const id = req.headers.get("x-amzn-oidc-identity");
   const data = req.headers.get("x-amzn-oidc-data");
   if (!id || !data) {
     const dev = process.env.DEV_USER_EMAIL;
-    if (!dev) return null;
+    if (!dev || process.env.NODE_ENV === "production") return null;
     return { id: `dev:${dev}`, email: dev, name: dev.split("@")[0], admin: adminEmails.has(dev.toLowerCase()) };
   }
   let claims: Record<string, unknown> | null = null;

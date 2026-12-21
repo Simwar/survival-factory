@@ -168,17 +168,17 @@ export const timerResults = () =>
     }
   });
 
-// The controller's admin password: its default unless the bot was deployed with ADMIN_PASSWORD.
-const TIMER_ADMIN_PASSWORD = process.env.TIMER_ADMIN_PASSWORD || "astrorules";
-
 async function timerAdmin(path: string, body?: unknown): Promise<void> {
+  // The controller's admin password: the same account secret the bot's deployment gives the controller.
+  const password = process.env.TIMER_ADMIN_PASSWORD;
+  if (!password) throw new Error("TIMER_ADMIN_PASSWORD is not set");
   const { value: bot } = await botInfo();
   if (!bot?.timerUrl) throw new Error("the bot has no timer URL");
   if (bot.running === false) throw new Error(`the bot is ${bot.status}`);
   const login = await fetch(`${bot.timerUrl}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password: TIMER_ADMIN_PASSWORD }),
+    body: JSON.stringify({ password }),
     signal: AbortSignal.timeout(8_000),
   });
   if (!login.ok) throw new Error(`the timer refused the admin password (${login.status})`);

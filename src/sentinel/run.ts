@@ -4,6 +4,8 @@
 import { accessToken, API_URL, deployment } from "../astro";
 import { BOT_ID } from "../bot";
 import { board, comment, createIssue, issuesByMe, LABELS } from "../github";
+import { resetPending } from "../since";
+import { STATE } from "./state";
 import { db } from "../store";
 import { improvementCheck, STATE_FORMAT, type ImprovementState } from "./vendor/checks/improvement/index.ts";
 import { AstropodsClient } from "./vendor/shared/astropods.ts";
@@ -19,7 +21,6 @@ const MAX_NEW_ISSUES = Number(process.env.SENTINEL_MAX_NEW_ISSUES || 3);
 const MAX_OPEN_FINDINGS = Number(process.env.SENTINEL_MAX_OPEN_FINDINGS || 10);
 const FACTORY_URL = process.env.FACTORY_URL?.replace(/\/+$/, "");
 
-const STATE = "sentinel:state";
 const RUNS = "sentinel:runs";
 const FILED = "sentinel:filed"; // fingerprint -> issue number
 
@@ -107,6 +108,11 @@ async function run(trigger: SentinelRun["trigger"], check: Check<ImprovementStat
   const record: SentinelRun = { at: new Date().toISOString(), trigger, status: "failed", summary: "", traces: 0, findings: 0, filed: [], notes: [], model: llm?.model, durationMs: 0 };
   // While the list is full a scheduled run can't file anything, and each one costs about $0.50 of model calls:
   // wait until votes make room. An admin's run still goes.
+  if (trigger === "schedule" && resetPending()) {
+    record.status = "skipped";
+    record.summary = "A fresh start is under way: the sentinel waits until the bot has been paused with no results.";
+    return save(record, startedAt);
+  }
   if (trigger === "schedule") {
     const waiting = await board(true).then((b) => b.value?.findings.length ?? 0).catch(() => 0);
     if (waiting >= MAX_OPEN_FINDINGS) {
@@ -232,6 +238,7 @@ export interface Investigation {
  * the moment matches, or finds nothing. It waits for a scheduled run in progress.
  */
 export async function investigate({ from, note }: { from: Date; note: string }, check: Check<ImprovementState> = improvementCheck): Promise<Investigation> {
+  if (resetPending()) return { status: "nothing", summary: "A fresh start is under way." };
   if (running) await running.catch(() => {});
   const root = tracer.startTrace("sentinel investigation", { "astro.agent.name": "survival-factory", "session.id": `sentinel-${BOT_ID}` });
   try {
