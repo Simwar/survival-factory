@@ -47,11 +47,11 @@ agent:
       datatype: string
       optional: true
       description: Change it to start afresh. The factory forgets its votes, people, predictions and sentinel state, and empties the bot's episode results the next time the bot runs, until it is paused.
-    - name: ACTIVE_DAYS
+    - name: ACTIVE_MINUTES
       datatype: number
-      default: "7"
+      default: "10"
       optional: true
-      description: People seen within this many days count toward the vote threshold.
+      description: People whose page was open within this many minutes count toward the vote threshold.
     - name: FACTORY_URL
       datatype: string
       optional: true

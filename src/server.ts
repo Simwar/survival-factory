@@ -11,7 +11,7 @@ import { record } from "./audit";
 import { watchers, watching } from "./elves";
 import { flag, FlagError, REASONS, recentMoments, startFlags } from "./flags";
 import { predict, PredictError, predictionStatus, settle } from "./predict";
-import { ACTIVE_DAYS, activePeople, storeKind, threshold, touch } from "./store";
+import { ACTIVE_MINUTES, activePeople, storeKind, threshold, touch } from "./store";
 import { freshStart } from "./reset";
 
 const PORT = Number(process.env.PORT || 80);
@@ -36,7 +36,7 @@ async function overview() {
     results: results.value ?? null,
     signals: sig.value ? { ...sig.value, at: sig.at } : null,
     cost: spend.value ?? null,
-    people: { active: people.length, activeDays: ACTIVE_DAYS, threshold: threshold(people.length) },
+    people: { active: people.length, activeMinutes: ACTIVE_MINUTES, threshold: threshold(people.length) },
     errors: Object.fromEntries(
       Object.entries({ bot: bot.error, results: results.error, signals: sig.error, cost: spend.error }).filter(([, e]) => e),
     ),

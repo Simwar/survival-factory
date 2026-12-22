@@ -18,6 +18,16 @@ test(`people seen recently are active (${store.storeKind})`, async () => {
   expect(Date.now() - new Date(me!.lastSeen).getTime()).toBeLessThan(10_000);
 });
 
+test(`people stop counting ${store.ACTIVE_MINUTES} minutes after their page last called (${store.storeKind})`, async () => {
+  const here = `test-${crypto.randomUUID()}`;
+  const left = `test-${crypto.randomUUID()}`;
+  await store.db.touch({ id: here, admin: false }, Date.now() - (store.ACTIVE_MINUTES - 1) * 60_000);
+  await store.db.touch({ id: left, admin: false }, Date.now() - (store.ACTIVE_MINUTES + 1) * 60_000);
+  const ids = (await store.activePeople()).map((p) => p.id);
+  expect(ids).toContain(here);
+  expect(ids).not.toContain(left);
+});
+
 test(`votes, decisions and saved JSON round-trip (${store.storeKind})`, async () => {
   const key = `finding:${Math.floor(Math.random() * 1e9)}`;
   await store.db.setVote(key, "a", "yes");

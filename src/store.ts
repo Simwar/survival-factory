@@ -1,11 +1,12 @@
-// The factory's state: who has been here recently (it sets the vote threshold), the votes, the decisions,
+// The factory's state: who is here now (it sets the vote threshold), the votes, the decisions,
 // and saved copies of what it shows. Redis when REDIS_URL is set (the blueprint's `redis` knowledge store),
 // memory otherwise.
 import { RedisClient } from "bun";
 import type { Viewer } from "./identity";
 
-const ACTIVE_DAYS = Number(process.env.ACTIVE_DAYS || 7);
-const DAY_MS = 24 * 3600_000;
+// People count toward the vote threshold while their page is open: it calls the factory every few seconds,
+// and a background tab at least once a minute. So the threshold falls within minutes when people leave.
+const ACTIVE_MINUTES = Math.max(1, Number(process.env.ACTIVE_MINUTES || 10));
 
 export interface Person {
   id: string;
@@ -253,16 +254,16 @@ export async function touch(v: Viewer): Promise<void> {
   }
 }
 
-/** People seen in the last ACTIVE_DAYS days. */
+/** People seen in the last ACTIVE_MINUTES minutes. */
 export function activePeople(): Promise<Person[]> {
-  return db.active(Date.now() - ACTIVE_DAYS * DAY_MS);
+  return db.active(Date.now() - ACTIVE_MINUTES * 60_000);
 }
 
 // However few people are around, one account alone never passes a proposal: a Ship it merges code into the
 // bot. Admins can still pass anything.
 export const MIN_YES_VOTES = Math.max(1, Number(process.env.MIN_YES_VOTES || 2));
 
-/** Votes a proposal needs: half the active people, rounded down, and at least MIN_YES_VOTES. */
+/** Votes a proposal needs: half the people here, rounded down, and at least MIN_YES_VOTES. */
 export function threshold(active: number): number {
   return Math.max(MIN_YES_VOTES, Math.floor(active / 2));
 }
@@ -272,4 +273,4 @@ export function passes(yes: number, no: number, needed: number): boolean {
   return yes >= needed && yes > no;
 }
 
-export { ACTIVE_DAYS };
+export { ACTIVE_MINUTES };

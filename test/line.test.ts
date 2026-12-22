@@ -73,15 +73,16 @@ afterAll(() => {
   globalThis.fetch = realFetch;
 });
 
-const { line, vote, overrule, LineError } = await import("../src/line");
-const { touch, resetMemoryStore } = await import("../src/store");
+const { line, vote, overrule, sweep, LineError } = await import("../src/line");
+const store = await import("../src/store"); // store.db is replaced by each reset, so read it from the module
+const { touch, resetMemoryStore } = store;
 const { board } = await import("../src/github");
 const { queued } = await import("../src/train");
 
 const person = (n: number, admin = false) => ({ id: `user-${n}`, name: `Person ${n}`, admin });
 let nextNumber = 100;
 
-/** A fresh finding, a fresh pull request, and `active` people seen this week. */
+/** A fresh finding, a fresh pull request, and `active` people here now. */
 async function setup(active: number) {
   const finding = nextNumber++;
   const pr = nextNumber++;
@@ -109,6 +110,24 @@ test("five active people: a finding needs two yes and more yes than no", async (
   expect(gh.comments.find((c) => c.number === finding)?.body).toMatch(/^\*\*Build it\*\*: approved in the \[?Survival Factory\S* by 2 yes to 1 no/);
 });
 
+test("the threshold follows the people here: it rises as they arrive and falls when they leave", async () => {
+  const { finding } = await setup(6);
+  expect((await line(null)).people).toMatchObject({ active: 6, activeMinutes: 10, threshold: 3 });
+  await vote(person(0), "finding", finding, "yes");
+  const t = await vote(person(1), "finding", finding, "yes");
+  expect(t).toMatchObject({ yes: 2, threshold: 3, decision: null });
+
+  // Four of them close the page: eleven minutes later they no longer count.
+  for (let i = 2; i < 6; i++) await store.db.touch(person(i), Date.now() - 11 * 60_000);
+  expect((await line(null)).people).toMatchObject({ active: 2, threshold: 2 });
+
+  // The next re-check passes the finding that already had enough yes for the people still here.
+  await sweep();
+  const after = await line(null);
+  expect(after.approved.find((i) => i.number === finding)?.tally.decision).toMatchObject({ outcome: "passed", yes: 2, threshold: 2, active: 2 });
+  expect(gh.issues.get(finding)!.labels).toContain("approved");
+});
+
 test("a tie does not pass, and a changed or taken-back vote counts once", async () => {
   const { finding } = await setup(5);
   await vote(person(0), "finding", finding, "yes");
@@ -126,7 +145,7 @@ test("one person alone never passes anything: it takes two yes however few are a
   const t = await vote(person(0), "finding", finding, "yes");
   expect(t).toMatchObject({ yes: 1, threshold: 2, decision: null });
   expect((await vote(person(1), "finding", finding, "yes")).decision?.outcome).toBe("passed");
-  expect(gh.comments.find((c) => c.number === finding)?.body).toContain("It needed 2 yes, the minimum (1 person active in the last 7 days)");
+  expect(gh.comments.find((c) => c.number === finding)?.body).toContain("It needed 2 yes, the minimum (1 person here in the last 10 minutes)");
 });
 
 test("a decided finding takes no more votes, and moves to approved", async () => {

@@ -3,7 +3,7 @@
 // merged. Admins can pass or reject anything.
 import { addLabel, board, closeIssue, closePull, comment, LABELS, type Board, type Item } from "./github";
 import type { Viewer } from "./identity";
-import { ACTIVE_DAYS, activePeople, db, passes, threshold, type Decision, type Vote } from "./store";
+import { ACTIVE_MINUTES, activePeople, db, passes, threshold, type Decision, type Vote } from "./store";
 import { departure, enqueue, trainStatus } from "./train";
 
 export type Kind = Item["kind"];
@@ -67,7 +67,7 @@ export async function line(viewer: Viewer | null) {
     outside: v?.outside ?? 0,
     superseded: v?.superseded ?? [],
     merged: v?.merged ?? [],
-    people: { active: q.active, activeDays: ACTIVE_DAYS, threshold: q.needed },
+    people: { active: q.active, activeMinutes: ACTIVE_MINUTES, threshold: q.needed },
     train: await trainStatus().catch(() => null),
     at: b.at,
     error: b.error,
@@ -165,7 +165,7 @@ async function decide(item: Item, d: Omit<Decision, "at" | "status">, retry = fa
 
 function why(d: Decision): string {
   if (d.by === "admin") return "by an admin";
-  const people = `${d.active} ${d.active === 1 ? "person" : "people"} active in the last ${ACTIVE_DAYS} days`;
+  const people = `${d.active} ${d.active === 1 ? "person" : "people"} here in the last ${ACTIVE_MINUTES} minutes`;
   if (d.threshold > Math.floor(d.active / 2)) return `by ${d.yes} yes to ${d.no} no. It needed ${d.threshold} yes, the minimum (${people})`;
   return `by ${d.yes} yes to ${d.no} no. It needed ${d.threshold} yes: half of the ${people}`;
 }

@@ -318,7 +318,7 @@ function spark(svg, values) {
 
 function renderPeople(p) {
   if (!p) return;
-  $("quorum").textContent = `${p.active} ${p.active === 1 ? "person has" : "people have"} been here in the last ${p.activeDays} days, so a vote passes with ${p.threshold} yes vote${p.threshold === 1 ? "" : "s"} and more yes than no. Admins can overrule.`;
+  $("quorum").textContent = `${p.active} ${p.active === 1 ? "person has" : "people have"} been here in the last ${p.activeMinutes} minutes, so a vote passes with ${p.threshold} yes vote${p.threshold === 1 ? "" : "s"} and more yes than no. Admins can overrule.`;
 }
 
 // ---- The production line --------------------------------------------------------------------------------
