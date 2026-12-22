@@ -47,7 +47,7 @@ const STEPS = [
   {
     icon: "vote",
     title: "You vote Build it",
-    text: "Anyone signed in to Astropods votes, once per finding. Half the people active this week, and more yes than no, sends it to the coding agent.",
+    text: "Anyone signed in to Astropods votes, once per finding. Half the people here right now, and more yes than no, sends it to the coding agent.",
     feature: "Sign-in on agent apps, with a signed identity on every request",
     metric: (d) => (d.line ? `${d.line.findings.length} findings waiting for a vote` : null),
   },

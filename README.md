@@ -43,10 +43,12 @@ The factory and the bot are separate Astropods deployments in the same account.
 ## Votes
 
 Any signed-in Astropods user can vote, once per proposal, and change or take back their vote until it is decided. A proposal
-passes with half the people seen in the last 7 days, rounded down, and more yes than no: with 10 active people it needs 5.
+passes with half the people here, rounded down, and more yes than no: with 10 people here it needs 5. "Here" means the
+factory page was open in the last 10 minutes (`ACTIVE_MINUTES`): an open page calls the factory every few seconds, and a
+background tab at least once a minute. So the threshold rises as people arrive and falls within minutes when they leave.
 It never needs fewer than 2 (`MIN_YES_VOTES`), so one account alone can't pass anything, however few people are around.
-Open proposals are checked again every 5 minutes, because the threshold moves as people come and go. One person can vote
-20 times a minute at most.
+Open proposals are checked again every 5 minutes, so one that has enough yes passes once the threshold falls to meet it.
+One person can vote 20 times a minute at most.
 
 | | Passes | Admin rejects |
 |---|---|---|
